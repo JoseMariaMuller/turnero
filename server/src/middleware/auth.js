@@ -21,17 +21,13 @@ export function createAuthMiddleware(tokens) {
     }
   }
 
-  /** Para rutas públicas que se personalizan si hay sesión. Un token inválido se ignora. */
-  function optionalAuth(req, _res, next) {
-    const token = bearer(req);
-    if (token) {
-      try {
-        req.user = tokens.verifyAccess(token);
-      } catch {
-        req.user = undefined;
-      }
-    }
-    next();
+  /**
+   * Para rutas públicas que se personalizan si hay sesión. Sin token sigue como
+   * anónimo; con un token vencido responde 401 para que el cliente renueve la
+   * sesión en vez de recibir en silencio una respuesta sin personalizar.
+   */
+  function optionalAuth(req, res, next) {
+    return bearer(req) ? authenticate(req, res, next) : next();
   }
 
   const requireRole =

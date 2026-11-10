@@ -130,7 +130,7 @@ describe('disponibilidad', () => {
     expect(JSON.stringify(res.body)).not.toContain(ana.user.email);
   });
 
-  it('con sesión marca el turno propio; un token inválido se ignora', async () => {
+  it('con sesión marca el turno propio; un token inválido pide renovar la sesión', async () => {
     const owner = await createUser({ role: 'owner' });
     const business = await createBusiness(owner);
     const ana = await createUser();
@@ -142,8 +142,8 @@ describe('disponibilidad', () => {
     expect(find(await request(app).get(url).set(ana.auth))).toMatchObject({ mine: true, bookingId: body.booking.id });
     expect(find(await request(app).get(url).set(leo.auth))).toMatchObject({ mine: false });
     const garbage = await request(app).get(url).set('Authorization', 'Bearer basura');
-    expect(garbage.status).toBe(200);
-    expect(find(garbage).mine).toBe(false);
+    expect(garbage.status).toBe(401);
+    expect(garbage.body.error.code).toBe('INVALID_TOKEN');
   });
 
   it('sin fecha usa hoy y marca como pasados los horarios que ya empezaron', async () => {

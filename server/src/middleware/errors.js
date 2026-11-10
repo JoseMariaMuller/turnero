@@ -7,7 +7,6 @@ export function apiNotFound(_req, _res, next) {
 /** Traduce cualquier error a { error: { code, message, details? } } sin filtrar internos. */
 export function errorHandler(logger) {
   // Express reconoce el manejador de errores por sus cuatro parámetros.
-  // eslint-disable-next-line no-unused-vars
   return (err, req, res, _next) => {
     let status = 500;
     let body = { code: 'INTERNAL_ERROR', message: 'Algo falló de nuestro lado. Probá de nuevo en un momento' };

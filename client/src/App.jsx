@@ -1,0 +1,102 @@
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from './auth.jsx';
+import Home from './pages/Home.jsx';
+
+// La portada viaja en el paquete inicial; el resto se descarga al navegar.
+const Business = lazy(() => import('./pages/Business.jsx'));
+const Login = lazy(() => import('./pages/Login.jsx'));
+const Register = lazy(() => import('./pages/Register.jsx'));
+const MyBookings = lazy(() => import('./pages/MyBookings.jsx'));
+const Owner = lazy(() => import('./pages/Owner.jsx'));
+const NotFound = lazy(() => import('./pages/NotFound.jsx'));
+
+function Logo() {
+  return (
+    <svg width="34" height="26" viewBox="0 0 44 34" aria-hidden="true">
+      <path
+        d="M4 0h36a4 4 0 0 1 4 4v8a5 5 0 0 0 0 10v8a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4v-8a5 5 0 0 0 0-10V4a4 4 0 0 1 4-4z"
+        fill="#FFD84A"
+      />
+      <path d="M12 9h20v5h-7v12h-6V14h-7z" fill="#12142B" />
+    </svg>
+  );
+}
+
+function Header() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  async function leave() {
+    await logout();
+    navigate('/');
+  }
+
+  return (
+    <header className="top">
+      <div className="wrap top__bar">
+        <Link to="/" className="brand">
+          <Logo />
+          Turnero Live
+        </Link>
+        <nav className="nav" aria-label="Principal">
+          <NavLink to="/" end>
+            Negocios
+          </NavLink>
+          {user && <NavLink to="/mis-turnos">Mis turnos</NavLink>}
+          {user && user.role !== 'customer' && <NavLink to="/mi-negocio">Mi negocio</NavLink>}
+          {user ? (
+            <button type="button" onClick={leave}>
+              Salir
+            </button>
+          ) : (
+            <>
+              <NavLink to="/ingresar">Ingresar</NavLink>
+              <NavLink to="/crear-cuenta">Crear cuenta</NavLink>
+            </>
+          )}
+        </nav>
+      </div>
+    </header>
+  );
+}
+
+export default function App() {
+  const { pathname } = useLocation();
+  const mainRef = useRef(null);
+  const lastPath = useRef(pathname);
+
+  // Al cambiar de pantalla el foco va al contenido: quien navega con teclado o
+  // lector de pantalla no queda parado en el menú de la pantalla anterior.
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    mainRef.current?.focus();
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  return (
+    <>
+      <a className="skip" href="#contenido">
+        Saltar al contenido
+      </a>
+      <Header />
+      <main id="contenido" ref={mainRef} tabIndex={-1} className="page-main">
+        <Suspense fallback={<div className="wrap page" aria-busy="true" />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/n/:slug" element={<Business />} />
+            <Route path="/ingresar" element={<Login />} />
+            <Route path="/crear-cuenta" element={<Register />} />
+            <Route path="/mis-turnos" element={<MyBookings />} />
+            <Route path="/mi-negocio" element={<Owner />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </main>
+      <footer className="foot">
+        <div className="wrap">Turnero Live. Turnos en tiempo real para negocios de barrio.</div>
+      </footer>
+    </>
+  );
+}

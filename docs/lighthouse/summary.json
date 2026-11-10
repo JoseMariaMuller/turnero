@@ -1,0 +1,115 @@
+{
+  "date": "2026-11-10T00:51:52.175Z",
+  "runsPerPage": 1,
+  "minimum": 95,
+  "results": [
+    {
+      "page": "portada",
+      "route": "/",
+      "formFactor": "mobile",
+      "scores": {
+        "performance": 100,
+        "accessibility": 100,
+        "best-practices": 100,
+        "seo": 100
+      },
+      "metrics": {
+        "fcpMs": 768,
+        "lcpMs": 768,
+        "tbtMs": 50,
+        "cls": 0
+      },
+      "failedAudits": []
+    },
+    {
+      "page": "negocio",
+      "route": "/n/la-redonda-futbol-5",
+      "formFactor": "mobile",
+      "scores": {
+        "performance": 98,
+        "accessibility": 100,
+        "best-practices": 100,
+        "seo": 100
+      },
+      "metrics": {
+        "fcpMs": 755,
+        "lcpMs": 2353,
+        "tbtMs": 42,
+        "cls": 0
+      },
+      "failedAudits": []
+    },
+    {
+      "page": "ingresar",
+      "route": "/ingresar",
+      "formFactor": "mobile",
+      "scores": {
+        "performance": 100,
+        "accessibility": 100,
+        "best-practices": 100,
+        "seo": 100
+      },
+      "metrics": {
+        "fcpMs": 755,
+        "lcpMs": 755,
+        "tbtMs": 39,
+        "cls": 0
+      },
+      "failedAudits": []
+    },
+    {
+      "page": "portada",
+      "route": "/",
+      "formFactor": "desktop",
+      "scores": {
+        "performance": 100,
+        "accessibility": 100,
+        "best-practices": 100,
+        "seo": 100
+      },
+      "metrics": {
+        "fcpMs": 207,
+        "lcpMs": 207,
+        "tbtMs": 0,
+        "cls": 0
+      },
+      "failedAudits": []
+    },
+    {
+      "page": "negocio",
+      "route": "/n/la-redonda-futbol-5",
+      "formFactor": "desktop",
+      "scores": {
+        "performance": 100,
+        "accessibility": 100,
+        "best-practices": 100,
+        "seo": 100
+      },
+      "metrics": {
+        "fcpMs": 206,
+        "lcpMs": 513,
+        "tbtMs": 0,
+        "cls": 0.058
+      },
+      "failedAudits": []
+    },
+    {
+      "page": "ingresar",
+      "route": "/ingresar",
+      "formFactor": "desktop",
+      "scores": {
+        "performance": 100,
+        "accessibility": 100,
+        "best-practices": 100,
+        "seo": 100
+      },
+      "metrics": {
+        "fcpMs": 204,
+        "lcpMs": 466,
+        "tbtMs": 0,
+        "cls": 0
+      },
+      "failedAudits": []
+    }
+  ]
+}
