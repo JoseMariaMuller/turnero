@@ -1,0 +1,64 @@
+import http from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { createApp } from './app.js';
+import { bootstrap } from './bootstrap.js';
+import { loadConfig } from './config.js';
+import { connectDb, disconnectDb, ensureIndexes } from './db.js';
+import { createLogger } from './lib/logger.js';
+import { createHub } from './realtime/hub.js';
+
+/** Conecta la base, garantiza índices y recién entonces empieza a escuchar. */
+export async function start({ config = loadConfig(), logger = createLogger(config.logLevel) } = {}) {
+  if (!config.mongoUri) throw new Error('Falta MONGODB_URI');
+  await connectDb(config.mongoUri);
+  await ensureIndexes();
+  await bootstrap(config, logger);
+
+  const hub = createHub({ config, logger });
+  const app = createApp({ config, hub, logger });
+  const server = http.createServer(app);
+  hub.attach(server);
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(config.port, resolve);
+  });
+  const { port } = server.address();
+  logger.info('listening', { port, env: config.env });
+
+  let closing = null;
+  /** Apagado ordenado: deja de aceptar, cierra sockets y suelta la base. */
+  function close() {
+    closing ??= (async () => {
+      await hub.close();
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeIdleConnections();
+      });
+      await disconnectDb();
+      logger.info('stopped');
+    })();
+    return closing;
+  }
+
+  return { app, server, hub, port, close };
+}
+
+/* v8 ignore start -- punto de entrada del proceso, se ejercita en e2e y en producción */
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  start()
+    .then(({ close }) => {
+      for (const signal of ['SIGTERM', 'SIGINT']) {
+        process.once(signal, () => {
+          const force = setTimeout(() => process.exit(1), 10_000);
+          force.unref();
+          close().then(() => process.exit(0));
+        });
+      }
+    })
+    .catch((err) => {
+      console.error(JSON.stringify({ level: 'error', msg: 'startup_failed', error: err.message }));
+      process.exit(1);
+    });
+}
+/* v8 ignore stop */

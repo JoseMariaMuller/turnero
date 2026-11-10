@@ -1,0 +1,37 @@
+{
+  "name": "turnero-live",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reservas de turnos en tiempo real para negocios chicos",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build -w client",
+    "start": "node server/src/server.js",
+    "demo": "npm run build && node server/scripts/memory-server.js",
+    "test": "npm test -w server && npm test -w client",
+    "test:coverage": "npm run test:coverage -w server",
+    "e2e": "playwright test",
+    "lint": "eslint .",
+    "lighthouse": "node scripts/lighthouse.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.65.0",
+    "chrome-launcher": "^1.2.3",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "lighthouse": "^13.6.0"
+  }
+}

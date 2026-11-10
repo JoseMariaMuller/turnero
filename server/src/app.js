@@ -1,0 +1,110 @@
+import path from 'node:path';
+import compression from 'compression';
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import helmet from 'helmet';
+import { dbIsReady } from './db.js';
+import { createLogger, requestLogger } from './lib/logger.js';
+import { createAuthMiddleware } from './middleware/auth.js';
+import { apiNotFound, errorHandler } from './middleware/errors.js';
+import { createLimiters, originGuard } from './middleware/security.js';
+import { adminRoutes } from './routes/admin.js';
+import { authRoutes } from './routes/auth.js';
+import { bookingRoutes } from './routes/bookings.js';
+import { businessRoutes } from './routes/businesses.js';
+import { createAuthService } from './services/auth.js';
+import { createBookingService } from './services/bookings.js';
+import { createTokenService } from './services/tokens.js';
+
+/**
+ * Arma la aplicación Express. No abre puertos ni conexiones: recibe todo por
+ * parámetro para poder levantarla igual en producción y en los tests.
+ */
+export function createApp({ config, hub = null, logger = createLogger(config.logLevel), clock }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
+
+  const tokens = createTokenService(config);
+  const authService = createAuthService({ config, tokens });
+  const bookingService = createBookingService({ hub, clock });
+  const { authenticate, optionalAuth, requireRole } = createAuthMiddleware(tokens);
+  const limiters = createLimiters(config);
+
+  const connectSrc = ["'self'"];
+  if (config.publicOrigin) connectSrc.push(config.publicOrigin.replace(/^http/, 'ws'));
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'"],
+          imgSrc: ["'self'", 'data:'],
+          fontSrc: ["'self'"],
+          connectSrc,
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    }),
+  );
+  app.use(compression());
+  app.use(requestLogger(logger));
+
+  // Antes del rate limit: lo consulta el health check de la plataforma.
+  app.get('/api/health', (_req, res) => {
+    const ready = dbIsReady();
+    res.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'degraded' });
+  });
+
+  const api = express.Router();
+  api.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  api.use(limiters.global);
+  api.use(originGuard(config));
+  api.use(express.json({ limit: '10kb' }));
+  api.use(cookieParser());
+  api.use('/auth', authRoutes({ config, limiters, authService, authenticate }));
+  api.use('/businesses', businessRoutes({ authenticate, optionalAuth, requireRole, bookingService }));
+  api.use('/bookings', bookingRoutes({ authenticate, limiters, bookingService }));
+  api.use('/admin', adminRoutes({ authenticate, requireRole, tokens }));
+  api.use(apiNotFound);
+  app.use('/api', api);
+
+  if (config.serveClient) {
+    const indexHtml = path.join(config.clientDist, 'index.html');
+    app.use(
+      express.static(config.clientDist, {
+        index: false,
+        setHeaders(res, filePath) {
+          // Los archivos de /assets llevan hash en el nombre: se pueden cachear para siempre.
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }),
+    );
+    // Cualquier otra ruta sin extensión es una pantalla de la SPA.
+    app.use((req, res, next) => {
+      const isPage = (req.method === 'GET' || req.method === 'HEAD') && path.extname(req.path) === '';
+      if (!isPage) return next();
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.sendFile(indexHtml, (err) => (err ? next(err) : undefined));
+    });
+  }
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Esa ruta no existe' } });
+  });
+  app.use(errorHandler(logger));
+
+  return app;
+}

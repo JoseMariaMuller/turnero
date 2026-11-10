@@ -1,0 +1,167 @@
+import { AppError, duplicateKeyOn, isDuplicateKey, notFound } from '../lib/errors.js';
+import { addDays, isValidDay, localParts } from '../lib/time.js';
+import { Booking, toPublicBooking } from '../models/Booking.js';
+import { Business } from '../models/Business.js';
+import { generateSlots, resolveSlot } from './slots.js';
+
+/**
+ * @param {{ hub?: { publish: Function } | null, clock?: () => Date }} deps
+ */
+export function createBookingService({ hub = null, clock = () => new Date() } = {}) {
+  const today = (business) => localParts(clock(), business.timezone).day;
+  const lastDay = (business) => addDays(today(business), business.maxAdvanceDays);
+
+  function assertDayInRange(business, day) {
+    if (!isValidDay(day)) throw new AppError(400, 'VALIDATION_ERROR', 'La fecha no es válida');
+    if (day < today(business) || day > lastDay(business)) {
+      throw new AppError(400, 'OUT_OF_RANGE', 'Esa fecha está fuera de la agenda abierta');
+    }
+  }
+
+  /**
+   * Reserva un horario. No hay "consultar y después escribir": se intenta el
+   * insert y el índice único decide. Entre N pedidos simultáneos, MongoDB
+   * acepta uno y los demás reciben E11000, que acá se vuelve un 409.
+   */
+  async function book({ userId, businessId, startsAt }) {
+    const business = await Business.findOne({ _id: businessId, active: true }).lean();
+    if (!business) throw notFound('Ese negocio no existe');
+
+    if (startsAt.getTime() <= clock().getTime()) {
+      throw new AppError(400, 'SLOT_IN_PAST', 'Ese horario ya pasó');
+    }
+    const slot = resolveSlot(business, startsAt);
+    if (!slot) throw new AppError(400, 'INVALID_SLOT', 'Ese horario no existe en la agenda del negocio');
+    if (slot.day > lastDay(business)) {
+      throw new AppError(400, 'OUT_OF_RANGE', 'Esa fecha está fuera de la agenda abierta');
+    }
+
+    let booking;
+    try {
+      booking = await Booking.create({
+        business: business._id,
+        user: userId,
+        startsAt,
+        day: slot.day,
+        time: slot.time,
+      });
+    } catch (err) {
+      if (duplicateKeyOn(err, 'startsAt')) {
+        throw new AppError(409, 'SLOT_TAKEN', 'Ese horario se acaba de ocupar');
+      }
+      if (isDuplicateKey(err)) {
+        throw new AppError(409, 'ALREADY_BOOKED_THAT_DAY', 'Ya tenés un turno ese día en este negocio');
+      }
+      throw err;
+    }
+
+    hub?.publish(business._id.toString(), {
+      type: 'slot.booked',
+      businessId: business._id.toString(),
+      startsAt: booking.startsAt.toISOString(),
+      day: booking.day,
+      time: booking.time,
+    });
+    return toPublicBooking(booking);
+  }
+
+  /** Cancela un turno. Pueden hacerlo quien lo reservó, quien administra el negocio o un admin. */
+  async function cancel({ bookingId, actor }) {
+    const booking = await Booking.findById(bookingId);
+    if (!booking) throw notFound('Ese turno no existe');
+
+    let allowed = booking.user.toString() === actor.id || actor.role === 'admin';
+    if (!allowed && actor.role === 'owner') {
+      allowed = Boolean(await Business.exists({ _id: booking.business, owner: actor.id }));
+    }
+    // 404 y no 403: no se confirma la existencia de turnos ajenos.
+    if (!allowed) throw notFound('Ese turno no existe');
+
+    if (booking.status === 'cancelled') throw new AppError(409, 'ALREADY_CANCELLED', 'Ese turno ya estaba cancelado');
+    if (booking.startsAt.getTime() <= clock().getTime()) {
+      throw new AppError(400, 'BOOKING_IN_PAST', 'No se puede cancelar un turno que ya pasó');
+    }
+
+    const updated = await Booking.findOneAndUpdate(
+      { _id: booking._id, status: 'confirmed' },
+      { $set: { status: 'cancelled', cancelledAt: clock(), cancelledBy: actor.id } },
+      { returnDocument: 'after' },
+    );
+    if (!updated) throw new AppError(409, 'ALREADY_CANCELLED', 'Ese turno ya estaba cancelado');
+
+    hub?.publish(updated.business.toString(), {
+      type: 'slot.released',
+      businessId: updated.business.toString(),
+      startsAt: updated.startsAt.toISOString(),
+      day: updated.day,
+      time: updated.time,
+    });
+    return toPublicBooking(updated);
+  }
+
+  /** Estado de cada horario de un día. Nunca dice quién reservó, salvo "vos". */
+  async function availability({ business, day, userId = null }) {
+    const date = day ?? today(business);
+    assertDayInRange(business, date);
+
+    const taken = await Booking.find({ business: business._id, day: date, status: 'confirmed' })
+      .select('startsAt user')
+      .lean();
+    const byInstant = new Map(taken.map((b) => [b.startsAt.getTime(), b]));
+    const now = clock().getTime();
+
+    const slots = generateSlots(business, date).map((slot) => {
+      const booking = byInstant.get(slot.startsAt.getTime());
+      let status = 'free';
+      if (booking) status = 'taken';
+      else if (slot.startsAt.getTime() <= now) status = 'past';
+      const mine = Boolean(booking && userId && booking.user.toString() === userId);
+      return {
+        startsAt: slot.startsAt.toISOString(),
+        time: slot.time,
+        status,
+        mine,
+        ...(mine ? { bookingId: booking._id.toString() } : {}),
+      };
+    });
+
+    return { day: date, today: today(business), lastDay: lastDay(business), slots };
+  }
+
+  async function listMine(userId) {
+    const bookings = await Booking.find({ user: userId })
+      .sort({ startsAt: -1 })
+      .limit(100)
+      .populate('business', 'name slug category')
+      .lean();
+    const now = clock().getTime();
+    return bookings.map((b) => ({
+      ...toPublicBooking(b),
+      upcoming: b.status === 'confirmed' && b.startsAt.getTime() > now,
+      business: b.business
+        ? { id: b.business._id.toString(), name: b.business.name, slug: b.business.slug, category: b.business.category }
+        : null,
+    }));
+  }
+
+  /** Agenda del día para quien administra el negocio: incluye nombre y email de cada cliente. */
+  async function agenda({ business, day }) {
+    const date = day ?? today(business);
+    if (!isValidDay(date)) throw new AppError(400, 'VALIDATION_ERROR', 'La fecha no es válida');
+    const bookings = await Booking.find({ business: business._id, day: date, status: 'confirmed' })
+      .sort({ startsAt: 1 })
+      .populate('user', 'name email')
+      .lean();
+    return {
+      day: date,
+      today: today(business),
+      lastDay: lastDay(business),
+      bookings: bookings.map((b) => ({
+        ...toPublicBooking(b),
+        customer: b.user ? { name: b.user.name, email: b.user.email } : null,
+      })),
+    };
+  }
+
+  return { book, cancel, availability, listMine, agenda };
+}
