@@ -1,0 +1,26 @@
+# Blueprint de Render: un único servicio web gratuito sirve la API, el WebSocket y el frontend.
+# Render pide MONGODB_URI al crear el servicio (sync: false) y genera el secreto JWT.
+services:
+  - type: web
+    name: turnero-live
+    runtime: node
+    plan: free
+    # NODE_ENV=production haría que npm omita vite: se incluyen las dependencias de desarrollo para compilar.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: SEED_DEMO
+        value: "1"
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

@@ -27,11 +27,14 @@ test.describe('dos personas, un horario', () => {
     await expect(slot(ana, '18:00')).toHaveAttribute('aria-pressed', 'true');
     await expect(slot(leo, '18:00')).toHaveAttribute('aria-pressed', 'true');
 
-    // Los dos clics salen juntos.
-    await Promise.all([
-      ana.getByRole('button', { name: 'Reservar turno' }).click(),
-      leo.getByRole('button', { name: 'Reservar turno' }).click(),
-    ]);
+    // Los dos clics salen juntos. Se disparan dentro de cada página, sin las esperas
+    // previas de Playwright: con ellas, el aviso de una reserva puede llegar antes
+    // del segundo clic y la app (bien) le retira el botón a quien llegó tarde.
+    const anaButton = ana.getByRole('button', { name: 'Reservar turno' });
+    const leoButton = leo.getByRole('button', { name: 'Reservar turno' });
+    await expect(anaButton).toBeVisible();
+    await expect(leoButton).toBeVisible();
+    await Promise.all([anaButton.evaluate((el) => el.click()), leoButton.evaluate((el) => el.click())]);
 
     const won = (page) => page.getByText(/^Turno reservado/);
     const lost = (page) => page.getByText(/un instante antes que vos|que habías elegido se acaba de ocupar/);

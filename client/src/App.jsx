@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
 import Home from './pages/Home.jsx';
@@ -21,6 +21,35 @@ function Logo() {
       <path d="M12 9h20v5h-7v12h-6V14h-7z" fill="#12142B" />
     </svg>
   );
+}
+
+/** Si una pantalla falla al dibujarse, se muestra una salida en vez de una página en blanco. */
+class ErrorBoundary extends Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidUpdate(previous) {
+    // Al navegar a otra pantalla se vuelve a intentar.
+    if (this.state.failed && previous.resetKey !== this.props.resetKey) this.setState({ failed: false });
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="wrap page" role="alert">
+        <h1>Esta pantalla falló al cargar</h1>
+        <p className="muted">Puede ser una versión vieja guardada en el navegador. Recargá para traer la última.</p>
+        <p className="form__foot">
+          <button type="button" className="btn" onClick={() => window.location.reload()}>
+            Recargar la página
+          </button>
+        </p>
+      </div>
+    );
+  }
 }
 
 function Header() {
@@ -82,17 +111,19 @@ export default function App() {
       </a>
       <Header />
       <main id="contenido" ref={mainRef} tabIndex={-1} className="page-main">
-        <Suspense fallback={<div className="wrap page" aria-busy="true" />}>
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/n/:slug" element={<Business />} />
-            <Route path="/ingresar" element={<Login />} />
-            <Route path="/crear-cuenta" element={<Register />} />
-            <Route path="/mis-turnos" element={<MyBookings />} />
-            <Route path="/mi-negocio" element={<Owner />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </Suspense>
+        <ErrorBoundary resetKey={pathname}>
+          <Suspense fallback={<div className="wrap page" aria-busy="true" />}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/n/:slug" element={<Business />} />
+              <Route path="/ingresar" element={<Login />} />
+              <Route path="/crear-cuenta" element={<Register />} />
+              <Route path="/mis-turnos" element={<MyBookings />} />
+              <Route path="/mi-negocio" element={<Owner />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </main>
       <footer className="foot">
         <div className="wrap">Turnero Live. Turnos en tiempo real para negocios de barrio.</div>

@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 22
+
+jobs:
+  quality:
+    name: Lint, tests y cobertura
+    # 22.04 a propósito: mongodb-memory-server descarga un binario de MongoDB 7 publicado para esa versión.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-7
+      - run: npm ci
+      - run: npm run lint
+      - name: Dependencias de producción sin vulnerabilidades altas
+        run: npm audit --omit=dev --audit-level=high
+      - name: Tests del servidor (falla si la cobertura baja de 85 %)
+        run: npm run test:coverage
+      - name: Tests del cliente
+        run: npm test -w client
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: server/coverage
+          retention-days: 7
+
+  e2e:
+    name: End-to-end, accesibilidad y Lighthouse
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-7
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Playwright (carrera con dos navegadores, teclado, axe, responsive)
+        run: npm run e2e
+        env:
+          # Las capturas del CI no pisan las del repositorio.
+          SHOT_LABEL: ci
+      - name: Lighthouse (performance y accesibilidad >= 95)
+        run: npm run lighthouse
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e
+          path: |
+            playwright-report
+            test-results
+            docs/screenshots/ci
+            docs/lighthouse
+          retention-days: 7

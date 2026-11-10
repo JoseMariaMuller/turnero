@@ -1,0 +1,283 @@
+# Turnero Live
+
+**Español** · [English](#english)
+
+Reservas de turnos en tiempo real para negocios chicos: barberías, consultorios, canchas. Si dos personas reservan el mismo horario a la vez, gana exactamente una y la otra ve el cambio al instante, sin recargar.
+
+![Portada en escritorio](docs/screenshots/after/desktop-1-portada.png)
+
+| La que ganó | El que perdió, en el mismo instante |
+| --- | --- |
+| ![Ganadora](docs/screenshots/flow/01-ganadora.png) | ![Perdedor](docs/screenshots/flow/02-perdedor.png) |
+
+## Probarlo en un minuto
+
+Hace falta Node 20.11 o superior. No hace falta instalar MongoDB.
+
+```bash
+npm install
+npm run demo        # compila el frontend y levanta todo en http://localhost:3000
+```
+
+`npm run demo` usa un MongoDB en memoria con tres negocios de muestra; los datos se pierden al cerrar. Abrí la misma página de un negocio en dos navegadores, creá una cuenta en cada uno y reservá el mismo horario.
+
+| Comando | Qué hace |
+| --- | --- |
+| `npm run dev` | API en :3000 (reinicia al guardar) y Vite en :5173 |
+| `npm test` | Tests del servidor y del cliente |
+| `npm run test:coverage` | Tests del servidor con cobertura (falla por debajo de 85 %) |
+| `npm run build` | Compila el frontend a `client/dist` |
+| `npm run e2e` | Playwright: carrera con dos navegadores, teclado, axe, responsive, capturas |
+| `npm run lighthouse` | Lighthouse en celular y escritorio (falla por debajo de 95) |
+| `npm run lint` | ESLint |
+| `npm start` | Servidor de producción (necesita `MONGODB_URI` y `JWT_ACCESS_SECRET`) |
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+  subgraph Navegador
+    UI[React + Vite]
+    WSc[Cliente WebSocket]
+  end
+  subgraph Render["Render: un servicio web"]
+    direction TB
+    EX[Express<br/>helmet, rate limit, validación zod]
+    AUTH[Auth<br/>JWT de acceso + refresh rotativo]
+    BOOK[Servicio de reservas]
+    HUB[Hub WebSocket<br/>una sala por negocio]
+    STATIC[Archivos estáticos<br/>client/dist]
+  end
+  DB[(MongoDB Atlas<br/>índice único parcial)]
+
+  UI -- "HTTPS /api" --> EX
+  UI -- "GET /" --> STATIC
+  WSc <-- "WSS /ws (solo lectura)" --> HUB
+  EX --> AUTH
+  EX --> BOOK
+  AUTH --> DB
+  BOOK -- "insert" --> DB
+  DB -- "E11000 si ya está ocupado" --> BOOK
+  BOOK -- "slot.booked / slot.released" --> HUB
+```
+
+Todo sale del mismo origen: un único servicio sirve la API, el WebSocket y el frontend. Eso elimina CORS y permite que la cookie de sesión sea `SameSite=Strict`.
+
+```
+server/
+  src/
+    app.js            arma Express (no abre puertos: se usa igual en tests y producción)
+    server.js         conecta la base, crea índices y recién entonces escucha
+    config.js         variables de entorno validadas al arrancar
+    models/           User, Business, Booking, RefreshToken
+    services/         auth, tokens, bookings, slots (lógica de dominio)
+    routes/           auth, businesses, bookings, admin
+    middleware/       auth, validate, security (rate limit, origen), errors
+    realtime/hub.js   WebSockets
+    lib/              time (zonas horarias), password (scrypt), errors, logger
+  tests/              150 tests: unitarios, integración y concurrencia
+client/
+  src/
+    lib/              api (sesión), realtime, slots (reducer), format
+    components/       HeroScene (SVG animado), DayPicker, ui
+    pages/            Home, Business, Login, Register, MyBookings, Owner
+e2e/                  Playwright
+scripts/              dev.mjs, lighthouse.mjs
+```
+
+## Cómo se garantiza un solo ganador
+
+No hay "consultar si está libre y después guardar". El servidor intenta el insert directamente y la base decide:
+
+```js
+bookingSchema.index(
+  { business: 1, startsAt: 1 },
+  { unique: true, partialFilterExpression: { status: 'confirmed' } },
+);
+```
+
+Entre N inserts simultáneos para el mismo negocio y horario, MongoDB acepta uno y rechaza el resto con `E11000`, que la API traduce a `409 SLOT_TAKEN`. El filtro parcial hace que un turno cancelado libere el horario sin borrar historial. Un segundo índice igual sobre `{ business, user, day }` impide que una persona acapare varios horarios el mismo día.
+
+El test que lo demuestra está en [`server/tests/concurrency.test.js`](server/tests/concurrency.test.js): 50 personas distintas piden el mismo horario en el mismo tick, por HTTP real contra un MongoDB real. Resultado exigido: un `201`, cuarenta y nueve `409` y un solo documento en la base. Se repite en 5 horarios, y hay variantes con una persona pidiendo 20 horarios, 30 personas compitiendo por un horario recién cancelado y 20 cancelaciones simultáneas.
+
+## Decisiones
+
+| Decisión | Por qué | Costo aceptado |
+| --- | --- | --- |
+| Índice único parcial en vez de transacciones o locks | El arbitraje lo hace la base en una sola operación. Funciona en MongoDB standalone, en Atlas M0 y con varias instancias del servidor | La regla vive en el índice: el servidor no arranca si no puede crearlo |
+| Los horarios no se guardan, se calculan de la agenda | No hay que generar ni limpiar documentos; solo existe un documento cuando alguien reserva | No se puede cambiar la grilla (duración, horarios, zona) mientras haya turnos futuros |
+| Access JWT de 15 min en memoria + refresh opaco en cookie httpOnly | Un XSS no encuentra tokens en `localStorage`; el refresh no es legible desde JavaScript | Al recargar la página hay un pedido extra para recuperar la sesión |
+| Refresh de un solo uso con detección de reuso | Si se presenta un token ya canjeado, se cierra toda la familia de sesiones: un token robado deja de servir | Dos pestañas deben coordinarse (se usa Web Locks) |
+| Refresh guardado como SHA-256 | Una fuga de la base no entrega sesiones activas | Ninguno relevante |
+| scrypt (`node:crypto`) en vez de bcryptjs | bcryptjs es JavaScript puro y bloquea el único hilo en cada login; scrypt corre en el pool de hilos | Cada hash usa unos 32 MB de memoria |
+| WebSocket público, de solo lectura y sin datos personales | Avisa qué horario cambió, nunca quién lo reservó. No necesita autenticación ni tokens en la URL | Cualquiera puede observar la ocupación, que ya es pública en la página |
+| `ws` en vez de Socket.IO | El protocolo es mínimo (suscribirse y recibir); el cliente usa el WebSocket nativo del navegador | La reconexión y las salas se escribieron a mano |
+| El cliente vuelve a pedir la disponibilidad al (re)conectar | Los avisos perdidos durante un corte no se retransmiten | Un pedido extra por conexión |
+| Avisos en cola mientras hay una consulta en vuelo | Sin esto, una respuesta vieja pisa un aviso nuevo y muestra libre un horario ocupado | Complejidad en el reducer, cubierta por tests |
+| Un solo servicio para API y frontend | Mismo origen: sin CORS, cookie `SameSite=Strict`, un solo deploy gratuito | El frontend no se sirve desde un CDN |
+| JavaScript con ESM, sin TypeScript | Sin paso de compilación en el servidor; los contratos de entrada se validan en runtime con zod | No hay chequeo estático de tipos |
+| SVG + CSS para la escena del hero, no Three.js | Three.js pesa más que toda la app y arruinaría el presupuesto de performance | Animación 2D |
+| Rate limit en memoria | Sin Redis: se mantiene gratis | Se reinicia con cada deploy y no se comparte entre instancias |
+| El mensaje de registro confirma si un email ya existe | Es más útil para quien se registra | Permite enumerar cuentas, mitigado por el límite de registros por IP |
+
+### Dirección visual
+
+"Talonario de mostrador": los numeritos de papel de los comercios de barrio. Un azul de cartel pintado, papel blanco con muescas recortadas y números angostos y pesados. La tipografía es una sola familia, Archivo, de la fundidora argentina Omnibus-Type, usada en sus dos extremos de ancho: expandida para titulares y condensada para las horas. Los horarios son literalmente tickets; el ocupado es el talón que quedó después de arrancarlo. La escena del hero cuenta la promesa del producto en diez segundos: Ana y Leo van por las 10:30, Ana llega primero, Leo lo ve y se queda con las 11:00.
+
+## API
+
+Todas las respuestas de error tienen la forma `{ "error": { "code", "message", "details"? } }`.
+
+| Método y ruta | Acceso | Descripción |
+| --- | --- | --- |
+| `POST /api/auth/register` | público | Crea cuenta (`customer` u `owner`) |
+| `POST /api/auth/login` | público | Devuelve access token y deja el refresh en cookie |
+| `POST /api/auth/refresh` | cookie | Rota el refresh y devuelve un access token nuevo |
+| `POST /api/auth/logout` | cookie | Revoca el refresh |
+| `GET /api/auth/me` | sesión | Cuenta actual |
+| `GET /api/businesses` | público | Negocios activos |
+| `GET /api/businesses/:slug` | público | Detalle |
+| `GET /api/businesses/:slug/availability?date=` | público | Horarios del día: `free`, `taken` o `past` |
+| `GET /api/businesses/mine` | owner, admin | Negocios propios |
+| `POST /api/businesses` | owner, admin | Crea un negocio |
+| `PATCH /api/businesses/:id` | dueño, admin | Edita |
+| `GET /api/businesses/:id/bookings?date=` | dueño, admin | Agenda con datos de clientes |
+| `POST /api/bookings` | sesión | Reserva `{ businessId, startsAt }` |
+| `GET /api/bookings/mine` | sesión | Mis turnos |
+| `DELETE /api/bookings/:id` | quien reservó, dueño, admin | Cancela |
+| `GET /api/admin/users` | admin | Cuentas |
+| `PATCH /api/admin/users/:id/role` | admin | Cambia rol y cierra sus sesiones |
+| `GET /api/admin/businesses` | admin | Todos los negocios |
+| `PATCH /api/admin/businesses/:id` | admin | Da de baja o reactiva (`{ active }`) |
+| `GET /api/admin/diagnostics` | admin | IP vista por el servidor y estado del canal en vivo |
+| `GET /api/health` | público | Estado del servicio y la base |
+
+WebSocket en `/ws`: el cliente envía `{"type":"subscribe","businessId":"..."}` y recibe `slot.booked` y `slot.released` con `{ businessId, startsAt, day, time }`.
+
+No hay interfaz gráfica de administración: las rutas `/api/admin` se usan por API.
+
+## Deploy gratis en Render + MongoDB Atlas
+
+1. **Atlas.** Creá un cluster M0 (gratis). En *Database Access* creá un usuario con contraseña. En *Network Access* permití `0.0.0.0/0`: el plan gratuito de Render no tiene IP fija. Copiá la cadena de conexión y agregale el nombre de la base, por ejemplo `...mongodb.net/turnero?retryWrites=true&w=majority`.
+2. **GitHub.** Subí este repositorio.
+3. **Render.** *New* → *Blueprint* → elegí el repositorio. Render lee [`render.yaml`](render.yaml), genera `JWT_ACCESS_SECRET` y te pide `MONGODB_URI`. `ADMIN_EMAIL` y `ADMIN_PASSWORD` son opcionales (la contraseña necesita entre 12 y 72 caracteres); si los cargás, la cuenta admin se crea al arrancar.
+4. **Verificá el proxy.** Entrá con la cuenta admin y pedí `GET /api/admin/diagnostics`. Si `ip` no es tu IP pública, ajustá `TRUST_PROXY` (ver "Qué no está verificado").
+5. **Para uso real**, poné `SEED_DEMO=0` antes del primer arranque o da de baja los negocios de muestra desde `/api/admin/businesses`.
+
+Todas las variables están documentadas en [`.env.example`](.env.example).
+
+## Verificación
+
+| Qué | Resultado | Cómo reproducirlo |
+| --- | --- | --- |
+| Tests del servidor | 150 de 150 | `npm test -w server` |
+| Cobertura del servidor | 99,2 % líneas, 96,4 % ramas, 100 % funciones | `npm run test:coverage` |
+| Tests del cliente | 26 de 26 (lógica: reducer, sesión, fechas) | `npm test -w client` |
+| End-to-end | 11 de 11 | `npm run e2e` |
+| Lighthouse celular | performance 98 a 100, accesibilidad 100 | `npm run lighthouse` |
+| Lighthouse escritorio | performance 100, accesibilidad 100 | `npm run lighthouse` |
+| axe (WCAG A y AA) | 0 violaciones en 9 estados de pantalla | `npm run e2e` |
+| Vulnerabilidades en dependencias de producción | 0 | `npm audit --omit=dev` |
+
+Las capturas de antes y después de las correcciones visuales están en [`docs/screenshots`](docs/screenshots), y el informe completo, con lo que no se pudo verificar y lo que fallaría primero en producción, en [`docs/INFORME.md`](docs/INFORME.md).
+
+## Licencia
+
+MIT. La tipografía Archivo se distribuye bajo SIL Open Font License ([`client/src/assets/fonts/OFL-Archivo.txt`](client/src/assets/fonts/OFL-Archivo.txt)).
+
+---
+
+<a id="english"></a>
+
+# Turnero Live (English)
+
+[Español](#turnero-live) · **English**
+
+Real-time appointment booking for small businesses: barbershops, clinics, five-a-side pitches. When two people book the same slot at once, exactly one wins and the other sees the change instantly, without reloading. The interface is in Argentine Spanish.
+
+## Try it in a minute
+
+Requires Node 20.11 or later. You do not need MongoDB installed.
+
+```bash
+npm install
+npm run demo        # builds the frontend and serves everything at http://localhost:3000
+```
+
+`npm run demo` runs against an in-memory MongoDB seeded with three sample businesses; data is lost on exit. Open the same business page in two browsers, sign up in each, and book the same slot.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | API on :3000 (restarts on save) and Vite on :5173 |
+| `npm test` | Server and client tests |
+| `npm run test:coverage` | Server tests with coverage (fails below 85%) |
+| `npm run build` | Builds the frontend into `client/dist` |
+| `npm run e2e` | Playwright: two-browser race, keyboard, axe, responsive, screenshots |
+| `npm run lighthouse` | Lighthouse on mobile and desktop (fails below 95) |
+| `npm run lint` | ESLint |
+| `npm start` | Production server (needs `MONGODB_URI` and `JWT_ACCESS_SECRET`) |
+
+## Architecture
+
+The diagram and folder layout are in the [Spanish section](#arquitectura). In short: one Express process serves the REST API, a WebSocket hub at `/ws` and the built React app, all from the same origin. That removes CORS and lets the session cookie be `SameSite=Strict`. MongoDB Atlas stores users, businesses, bookings and refresh tokens.
+
+## How a single winner is guaranteed
+
+There is no "check if free, then write". The server attempts the insert and the database decides, through a partial unique index on `{ business, startsAt }` filtered to `status: 'confirmed'`. Out of N simultaneous inserts for the same slot, MongoDB accepts one and rejects the rest with `E11000`, which the API returns as `409 SLOT_TAKEN`. The partial filter lets a cancelled booking free the slot while keeping history. A second index of the same kind on `{ business, user, day }` stops one person from hoarding several slots on the same day.
+
+The proof is [`server/tests/concurrency.test.js`](server/tests/concurrency.test.js): 50 different users request the same slot in the same tick, over real HTTP against a real MongoDB. The test requires one `201`, forty-nine `409` and a single stored document. It repeats over 5 slots, with variants for one user requesting 20 slots, 30 users racing for a just-cancelled slot, and 20 simultaneous cancellations.
+
+## Decisions
+
+| Decision | Why | Accepted cost |
+| --- | --- | --- |
+| Partial unique index instead of transactions or locks | The database arbitrates in one operation. Works on standalone MongoDB, Atlas M0 and several server instances | The rule lives in the index: the server refuses to start if it cannot create it |
+| Slots are computed from the schedule, not stored | Nothing to generate or clean up; a document exists only once someone books | The grid (duration, hours, time zone) cannot change while future bookings exist |
+| 15-minute access JWT in memory + opaque refresh token in an httpOnly cookie | XSS finds no tokens in `localStorage`; JavaScript cannot read the refresh token | One extra request on page load to restore the session |
+| Single-use refresh tokens with reuse detection | Presenting an already-redeemed token revokes the whole session family, so a stolen token stops working | Two tabs must coordinate (Web Locks) |
+| Refresh tokens stored as SHA-256 | A database leak does not hand out live sessions | None relevant |
+| scrypt (`node:crypto`) instead of bcryptjs | bcryptjs is pure JavaScript and blocks the only thread on every login; scrypt runs in the thread pool | About 32 MB of memory per hash |
+| Public, read-only WebSocket with no personal data | It says which slot changed, never who booked it. No authentication, no tokens in URLs | Anyone can watch occupancy, which the page already shows |
+| `ws` instead of Socket.IO | The protocol is tiny (subscribe and receive); the client uses the browser's native WebSocket | Reconnection and rooms are hand-written |
+| The client refetches availability on every (re)connect | Events missed during an outage are not replayed | One extra request per connection |
+| Events are buffered while a fetch is in flight | Otherwise a stale response overwrites a newer event and shows a taken slot as free | Reducer complexity, covered by tests |
+| One service for API and frontend | Same origin: no CORS, `SameSite=Strict` cookie, one free deploy | The frontend is not served from a CDN |
+| JavaScript with ESM, no TypeScript | No server build step; input contracts are validated at runtime with zod | No static type checking |
+| SVG + CSS for the hero scene, not Three.js | Three.js outweighs the whole app and would wreck the performance budget | 2D animation |
+| In-memory rate limiting | No Redis, so it stays free | Resets on every deploy and is not shared across instances |
+| Registration reveals whether an email is taken | More helpful to the person signing up | Allows account enumeration, mitigated by the per-IP registration limit |
+
+**Visual direction.** "Counter ticket book": the paper number tickets of neighbourhood shops. A painted-sign blue, white paper with punched notches, and narrow heavy numerals. One typeface, Archivo, by the Argentine foundry Omnibus-Type, used at both ends of its width axis: expanded for headlines, condensed for times. Slots are literally tickets; a taken slot is the stub left after tearing one off. The hero scene tells the product promise in ten seconds.
+
+## API
+
+The full endpoint table is in the [Spanish section](#api). Errors always have the shape `{ "error": { "code", "message", "details"? } }`. The WebSocket at `/ws` accepts `{"type":"subscribe","businessId":"..."}` and emits `slot.booked` and `slot.released`. There is no admin interface: `/api/admin` routes are API-only.
+
+## Free deploy on Render + MongoDB Atlas
+
+1. **Atlas.** Create an M0 (free) cluster. Add a database user under *Database Access*. Under *Network Access* allow `0.0.0.0/0`, because Render's free plan has no fixed IP. Copy the connection string and add a database name, for example `...mongodb.net/turnero?retryWrites=true&w=majority`.
+2. **GitHub.** Push this repository.
+3. **Render.** *New* → *Blueprint* → pick the repository. Render reads [`render.yaml`](render.yaml), generates `JWT_ACCESS_SECRET` and asks for `MONGODB_URI`. `ADMIN_EMAIL` and `ADMIN_PASSWORD` are optional (the password needs 12 to 72 characters); when set, the admin account is created at startup.
+4. **Check the proxy.** Log in as admin and request `GET /api/admin/diagnostics`. If `ip` is not your public IP, adjust `TRUST_PROXY`.
+5. **For real use**, set `SEED_DEMO=0` before the first start, or deactivate the sample businesses through `/api/admin/businesses`.
+
+Every variable is documented in [`.env.example`](.env.example).
+
+## Verification
+
+| What | Result | How to reproduce |
+| --- | --- | --- |
+| Server tests | 150 of 150 | `npm test -w server` |
+| Server coverage | 99.2% lines, 96.4% branches, 100% functions | `npm run test:coverage` |
+| Client tests | 26 of 26 (logic: reducer, session, dates) | `npm test -w client` |
+| End-to-end | 11 of 11 | `npm run e2e` |
+| Lighthouse mobile | performance 98 to 100, accessibility 100 | `npm run lighthouse` |
+| Lighthouse desktop | performance 100, accessibility 100 | `npm run lighthouse` |
+| axe (WCAG A and AA) | 0 violations across 9 screen states | `npm run e2e` |
+| Vulnerabilities in production dependencies | 0 | `npm audit --omit=dev` |
+
+Before and after screenshots are in [`docs/screenshots`](docs/screenshots). The full report, including what could not be verified and what would break first in production, is in [`docs/INFORME.md`](docs/INFORME.md) (Spanish).
+
+## License
+
+MIT. The Archivo typeface is distributed under the SIL Open Font License.
