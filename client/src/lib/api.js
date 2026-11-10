@@ -152,6 +152,18 @@ export async function logout() {
   }
 }
 
+/** Cambia la contraseña. El servidor cierra las demás sesiones y devuelve una nueva para esta pestaña. */
+export async function changePassword(fields) {
+  const data = await api('/auth/password', { method: 'POST', body: fields });
+  setSession({ user: data.user, accessToken: data.accessToken });
+}
+
+/** Borra la cuenta y cierra la sesión local. */
+export async function deleteAccount(password) {
+  await api('/auth/me', { method: 'DELETE', body: { password } });
+  setSession({ user: null, accessToken: null });
+}
+
 /** Solo para tests. */
 export function resetSessionForTests() {
   session = { user: null, accessToken: null };

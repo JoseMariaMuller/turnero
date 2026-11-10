@@ -243,7 +243,8 @@ export default function Business() {
 
   if (!data) {
     return (
-      <div className="wrap page" aria-busy="true">
+      // La clave evita que React recicle estos nodos para el contenido real: el navegador lo contaría como un salto.
+      <div key="cargando" className="wrap page" aria-busy="true">
         <p className="visually-hidden" role="status">
           Cargando turnos
         </p>
@@ -257,7 +258,7 @@ export default function Business() {
 
   return (
     <>
-      <div className="wrap page">
+      <div key="listo" className="wrap page">
         <Link to="/" className="back">
           Todos los negocios
         </Link>

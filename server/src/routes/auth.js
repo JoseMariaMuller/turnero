@@ -22,8 +22,10 @@ const registerBody = z.strictObject({
 
 const loginBody = z.strictObject({ email, password: z.string().min(1).max(200) });
 const emptyBody = z.strictObject({});
+const passwordBody = z.strictObject({ currentPassword: z.string().min(1).max(200), newPassword: password });
+const deleteBody = z.strictObject({ password: z.string().min(1).max(200) });
 
-export function authRoutes({ config, limiters, authService, authenticate }) {
+export function authRoutes({ config, limiters, authService, accountService, authenticate }) {
   const router = Router();
 
   // La cookie solo viaja a /api/auth, nunca a JavaScript ni a otros sitios.
@@ -43,7 +45,7 @@ export function authRoutes({ config, limiters, authService, authenticate }) {
     res.status(201).json(publicSession(session));
   });
 
-  router.post('/login', limiters.login, validate({ body: loginBody }), async (req, res) => {
+  router.post('/login', limiters.login, limiters.loginAccount, validate({ body: loginBody }), async (req, res) => {
     const session = await authService.login(req.valid.body);
     setRefresh(res, session.refreshToken);
     res.json(publicSession(session));
@@ -68,6 +70,19 @@ export function authRoutes({ config, limiters, authService, authenticate }) {
 
   router.get('/me', authenticate, async (req, res) => {
     res.json({ user: await authService.me(req.user.id) });
+  });
+
+  // Mismo límite que el login: acá también se puede adivinar la contraseña actual.
+  router.post('/password', authenticate, limiters.login, validate({ body: passwordBody }), async (req, res) => {
+    const session = await accountService.changePassword({ userId: req.user.id, ...req.valid.body });
+    setRefresh(res, session.refreshToken);
+    res.json(publicSession(session));
+  });
+
+  router.delete('/me', authenticate, limiters.login, validate({ body: deleteBody }), async (req, res) => {
+    await accountService.deleteAccount({ userId: req.user.id, password: req.valid.body.password });
+    clearRefresh(res);
+    res.status(204).end();
   });
 
   return router;

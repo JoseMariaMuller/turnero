@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-10T02:06:34.706Z",
+  "date": "2026-11-10T02:55:38.025Z",
   "runsPerPage": 3,
   "minimum": 95,
   "results": [
@@ -14,9 +14,9 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 759,
-        "lcpMs": 759,
-        "tbtMs": 36,
+        "fcpMs": 756,
+        "lcpMs": 756,
+        "tbtMs": 8,
         "cls": 0
       },
       "failedAudits": []
@@ -32,9 +32,9 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 756,
-        "lcpMs": 2355,
-        "tbtMs": 45,
+        "fcpMs": 755,
+        "lcpMs": 2327,
+        "tbtMs": 18,
         "cls": 0
       },
       "failedAudits": []
@@ -44,15 +44,15 @@
       "route": "/ingresar",
       "formFactor": "mobile",
       "scores": {
-        "performance": 100,
+        "performance": 99,
         "accessibility": 100,
         "best-practices": 100,
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 754,
-        "lcpMs": 754,
-        "tbtMs": 25,
+        "fcpMs": 758,
+        "lcpMs": 2057,
+        "tbtMs": 41,
         "cls": 0
       },
       "failedAudits": []
@@ -68,8 +68,8 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 207,
-        "lcpMs": 207,
+        "fcpMs": 211,
+        "lcpMs": 211,
         "tbtMs": 0,
         "cls": 0
       },
@@ -86,10 +86,10 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 205,
-        "lcpMs": 511,
+        "fcpMs": 203,
+        "lcpMs": 503,
         "tbtMs": 0,
-        "cls": 0.058
+        "cls": 0
       },
       "failedAudits": []
     },
@@ -104,8 +104,8 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 205,
-        "lcpMs": 469,
+        "fcpMs": 325,
+        "lcpMs": 464,
         "tbtMs": 0,
         "cls": 0
       },

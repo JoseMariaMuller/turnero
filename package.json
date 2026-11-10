@@ -20,6 +20,7 @@
     "test": "npm test -w server && npm test -w client",
     "test:coverage": "npm run test:coverage -w server",
     "e2e": "playwright test",
+    "e2e:all": "node -e \"process.env.E2E_BROWSERS='all';require('child_process').execSync('npx playwright test',{stdio:'inherit'})\"",
     "lint": "eslint .",
     "lighthouse": "node scripts/lighthouse.mjs"
   },

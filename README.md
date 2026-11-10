@@ -27,7 +27,8 @@ npm run demo        # compila el frontend y levanta todo en http://localhost:300
 | `npm test` | Tests del servidor y del cliente |
 | `npm run test:coverage` | Tests del servidor con cobertura (falla por debajo de 85 %) |
 | `npm run build` | Compila el frontend a `client/dist` |
-| `npm run e2e` | Playwright: carrera con dos navegadores, teclado, axe, responsive, capturas |
+| `npm run e2e` | Playwright en Chromium: carrera con dos navegadores, teclado, axe, responsive, corte de conexión, capturas |
+| `npm run e2e:all` | Lo mismo, también en Firefox y WebKit (en Windows requiere Visual C++ Redistributable) |
 | `npm run lighthouse` | Lighthouse en celular y escritorio (falla por debajo de 95) |
 | `npm run lint` | ESLint |
 | `npm start` | Servidor de producción (necesita `MONGODB_URI` y `JWT_ACCESS_SECRET`) |
@@ -70,17 +71,17 @@ server/
     server.js         conecta la base, crea índices y recién entonces escucha
     config.js         variables de entorno validadas al arrancar
     models/           User, Business, Booking, RefreshToken
-    services/         auth, tokens, bookings, slots (lógica de dominio)
+    services/         auth, account, tokens, bookings, slots (lógica de dominio)
     routes/           auth, businesses, bookings, admin
     middleware/       auth, validate, security (rate limit, origen), errors
     realtime/hub.js   WebSockets
     lib/              time (zonas horarias), password (scrypt), errors, logger
-  tests/              150 tests: unitarios, integración y concurrencia
+  tests/              166 tests: unitarios, integración y concurrencia
 client/
   src/
     lib/              api (sesión), realtime, slots (reducer), format
     components/       HeroScene (SVG animado), DayPicker, ui
-    pages/            Home, Business, Login, Register, MyBookings, Owner
+    pages/            Home, Business, Login, Register, MyBookings, Owner, Account
 e2e/                  Playwright
 scripts/              dev.mjs, lighthouse.mjs
 ```
@@ -118,6 +119,9 @@ El test que lo demuestra está en [`server/tests/concurrency.test.js`](server/te
 | JavaScript con ESM, sin TypeScript | Sin paso de compilación en el servidor; los contratos de entrada se validan en runtime con zod | No hay chequeo estático de tipos |
 | SVG + CSS para la escena del hero, no Three.js | Three.js pesa más que toda la app y arruinaría el presupuesto de performance | Animación 2D |
 | Rate limit en memoria | Sin Redis: se mantiene gratis | Se reinicia con cada deploy y no se comparte entre instancias |
+| El rol se lee de la base en las rutas privilegiadas, no del token | Quitar un rol o borrar una cuenta rige en el acto, sin esperar los 15 minutos del access token | Una consulta extra en rutas de negocio y de admin, que tienen poco tráfico |
+| Límite de login por cuenta además del límite por IP | Frena a quien prueba contraseñas de una cuenta desde muchas IP | Alguien puede bloquear por 15 minutos el login de una cuenta ajena |
+| Cambiar la contraseña o borrar la cuenta exige la contraseña actual | Un access token robado no alcanza para tomar ni destruir la cuenta | Un paso más para quien usa la app |
 | El mensaje de registro confirma si un email ya existe | Es más útil para quien se registra | Permite enumerar cuentas, mitigado por el límite de registros por IP |
 
 ### Dirección visual
@@ -135,6 +139,8 @@ Todas las respuestas de error tienen la forma `{ "error": { "code", "message", "
 | `POST /api/auth/refresh` | cookie | Rota el refresh y devuelve un access token nuevo |
 | `POST /api/auth/logout` | cookie | Revoca el refresh |
 | `GET /api/auth/me` | sesión | Cuenta actual |
+| `POST /api/auth/password` | sesión + contraseña actual | Cambia la contraseña y cierra las demás sesiones |
+| `DELETE /api/auth/me` | sesión + contraseña | Borra la cuenta, cancela sus turnos futuros y da de baja sus negocios |
 | `GET /api/businesses` | público | Negocios activos |
 | `GET /api/businesses/:slug` | público | Detalle |
 | `GET /api/businesses/:slug/availability?date=` | público | Horarios del día: `free`, `taken` o `past` |
@@ -170,13 +176,14 @@ Todas las variables están documentadas en [`.env.example`](.env.example).
 
 | Qué | Resultado | Cómo reproducirlo |
 | --- | --- | --- |
-| Tests del servidor | 150 de 150 | `npm test -w server` |
-| Cobertura del servidor | 99,2 % líneas, 96,4 % ramas, 100 % funciones | `npm run test:coverage` |
-| Tests del cliente | 26 de 26 (lógica: reducer, sesión, fechas) | `npm test -w client` |
-| End-to-end | 11 de 11 | `npm run e2e` |
+| Tests del servidor | 166 de 166 | `npm test -w server` |
+| Cobertura del servidor | 99,2 % líneas, 96,8 % ramas, 100 % funciones | `npm run test:coverage` |
+| Tests del cliente | 27 de 27 (lógica: reducer, sesión, fechas) | `npm test -w client` |
+| End-to-end (Chromium) | 14 de 14 | `npm run e2e` |
 | Lighthouse celular | performance 98 a 100, accesibilidad 100 | `npm run lighthouse` |
 | Lighthouse escritorio | performance 100, accesibilidad 100 | `npm run lighthouse` |
-| axe (WCAG A y AA) | 0 violaciones en 9 estados de pantalla | `npm run e2e` |
+| Salto de diseño (CLS) | 0 en las seis mediciones | `npm run lighthouse` |
+| axe (WCAG A y AA) | 0 violaciones en 10 estados de pantalla | `npm run e2e` |
 | Vulnerabilidades en dependencias de producción | 0 | `npm audit --omit=dev` |
 
 Las capturas de antes y después de las correcciones visuales están en [`docs/screenshots`](docs/screenshots), y el informe completo, con lo que no se pudo verificar y lo que fallaría primero en producción, en [`docs/INFORME.md`](docs/INFORME.md).
@@ -212,7 +219,8 @@ npm run demo        # builds the frontend and serves everything at http://localh
 | `npm test` | Server and client tests |
 | `npm run test:coverage` | Server tests with coverage (fails below 85%) |
 | `npm run build` | Builds the frontend into `client/dist` |
-| `npm run e2e` | Playwright: two-browser race, keyboard, axe, responsive, screenshots |
+| `npm run e2e` | Playwright on Chromium: two-browser race, keyboard, axe, responsive, connection drop, screenshots |
+| `npm run e2e:all` | Same, plus Firefox and WebKit (on Windows needs the Visual C++ Redistributable) |
 | `npm run lighthouse` | Lighthouse on mobile and desktop (fails below 95) |
 | `npm run lint` | ESLint |
 | `npm start` | Production server (needs `MONGODB_URI` and `JWT_ACCESS_SECRET`) |
@@ -223,7 +231,7 @@ The diagram and folder layout are in the [Spanish section](#arquitectura). In sh
 
 ## How a single winner is guaranteed
 
-There is no "check if free, then write". The server attempts the insert and the database decides, through a partial unique index on `{ business, startsAt }` filtered to `status: 'confirmed'`. Out of N simultaneous inserts for the same slot, MongoDB accepts one and rejects the rest with `E11000`, which the API returns as `409 SLOT_TAKEN`. The partial filter lets a cancelled booking free the slot while keeping history. A second index of the same kind on `{ business, user, day }` stops one person from hoarding several slots on the same day.
+There is no "check if free, then write". The server attempts the insert and the database decides, through a partial unique index on `{ business, startsAt }` filtered to `status: 'confirmed'`. Among N simultaneous inserts for the same slot, MongoDB accepts one and rejects the rest with `E11000`, which the API returns as `409 SLOT_TAKEN`. The partial filter lets a cancelled booking free the slot while keeping history. A second index of the same kind on `{ business, user, day }` stops one person from hoarding several slots on the same day.
 
 The proof is [`server/tests/concurrency.test.js`](server/tests/concurrency.test.js): 50 different users request the same slot in the same tick, over real HTTP against a real MongoDB. The test requires one `201`, forty-nine `409` and a single stored document. It repeats over 5 slots, with variants for one user requesting 20 slots, 30 users racing for a just-cancelled slot, and 20 simultaneous cancellations.
 
@@ -245,6 +253,9 @@ The proof is [`server/tests/concurrency.test.js`](server/tests/concurrency.test.
 | JavaScript with ESM, no TypeScript | No server build step; input contracts are validated at runtime with zod | No static type checking |
 | SVG + CSS for the hero scene, not Three.js | Three.js outweighs the whole app and would wreck the performance budget | 2D animation |
 | In-memory rate limiting | No Redis, so it stays free | Resets on every deploy and is not shared across instances |
+| Role is read from the database on privileged routes, not from the token | Revoking a role or deleting an account takes effect at once instead of after the 15-minute access token | One extra query on owner and admin routes, which are low traffic |
+| Per-account login limit on top of the per-IP limit | Stops password guessing against one account from many IPs | Someone can block another account's login for 15 minutes |
+| Changing the password or deleting the account requires the current password | A stolen access token is not enough to take over or destroy the account | One more step for the user |
 | Registration reveals whether an email is taken | More helpful to the person signing up | Allows account enumeration, mitigated by the per-IP registration limit |
 
 **Visual direction.** "Counter ticket book": the paper number tickets of neighbourhood shops. A painted-sign blue, white paper with punched notches, and narrow heavy numerals. One typeface, Archivo, by the Argentine foundry Omnibus-Type, used at both ends of its width axis: expanded for headlines, condensed for times. Slots are literally tickets; a taken slot is the stub left after tearing one off. The hero scene tells the product promise in ten seconds.
@@ -267,13 +278,14 @@ Every variable is documented in [`.env.example`](.env.example).
 
 | What | Result | How to reproduce |
 | --- | --- | --- |
-| Server tests | 150 of 150 | `npm test -w server` |
-| Server coverage | 99.2% lines, 96.4% branches, 100% functions | `npm run test:coverage` |
-| Client tests | 26 of 26 (logic: reducer, session, dates) | `npm test -w client` |
-| End-to-end | 11 of 11 | `npm run e2e` |
+| Server tests | 166 of 166 | `npm test -w server` |
+| Server coverage | 99.2% lines, 96.8% branches, 100% functions | `npm run test:coverage` |
+| Client tests | 27 of 27 (logic: reducer, session, dates) | `npm test -w client` |
+| End-to-end (Chromium) | 14 of 14 | `npm run e2e` |
 | Lighthouse mobile | performance 98 to 100, accessibility 100 | `npm run lighthouse` |
 | Lighthouse desktop | performance 100, accessibility 100 | `npm run lighthouse` |
-| axe (WCAG A and AA) | 0 violations across 9 screen states | `npm run e2e` |
+| Layout shift (CLS) | 0 in all six measurements | `npm run lighthouse` |
+| axe (WCAG A and AA) | 0 violations across 10 screen states | `npm run e2e` |
 | Vulnerabilities in production dependencies | 0 | `npm audit --omit=dev` |
 
 Before and after screenshots are in [`docs/screenshots`](docs/screenshots). The full report, including what could not be verified and what would break first in production, is in [`docs/INFORME.md`](docs/INFORME.md) (Spanish).

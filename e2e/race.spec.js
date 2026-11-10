@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test';
 import { openDay, signUp, slot } from './helpers.js';
 
 test.describe('dos personas, un horario', () => {
-  test('Ana y Leo reservan el mismo horario a la vez: gana una sola y la otra lo ve sin recargar', async ({ browser }) => {
+  test('Ana y Leo reservan el mismo horario a la vez: gana una sola y la otra lo ve sin recargar', async ({ browser, browserName }) => {
+    const shot = (page, name) =>
+      browserName === 'chromium' ? page.screenshot({ path: `docs/screenshots/flow/${name}.png` }) : null;
     // Tres navegadores independientes: dos rivales con sesión y una espectadora anónima.
     const [anaCtx, leoCtx, viewerCtx] = await Promise.all([
       browser.newContext(),
@@ -56,8 +58,8 @@ test.describe('dos personas, un horario', () => {
     await expect(slot(viewer, '18:00')).toContainText('Ocupado');
     await expect(viewer.getByText('Se acaba de ocupar el horario de las 18:00.')).toBeVisible();
 
-    await winner.screenshot({ path: 'docs/screenshots/flow/01-ganadora.png' });
-    await loser.screenshot({ path: 'docs/screenshots/flow/02-perdedor.png' });
+    await shot(winner, '01-ganadora');
+    await shot(loser, '02-perdedor');
 
     // La ganadora cancela: el horario se libera en vivo para los demás.
     await winner.getByRole('button', { name: 'Cancelar turno' }).click();
@@ -74,7 +76,7 @@ test.describe('dos personas, un horario', () => {
     await expect(slot(winner, '18:00')).toContainText('Ocupado');
     await expect(slot(viewer, '18:00')).toContainText('Ocupado');
 
-    await loser.screenshot({ path: 'docs/screenshots/flow/03-revancha.png' });
+    await shot(loser, '03-revancha');
     expect(reloads, 'ninguna página recargó').toEqual([]);
 
     await Promise.all([anaCtx.close(), leoCtx.close(), viewerCtx.close()]);

@@ -30,6 +30,7 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['silent', 'error', 'warn', 'info']).optional(),
   RATE_LIMIT_GLOBAL_MAX: int(1, 100000, 1500),
   RATE_LIMIT_LOGIN_MAX: int(1, 100000, 10),
+  RATE_LIMIT_LOGIN_ACCOUNT_MAX: int(1, 100000, 20),
   RATE_LIMIT_REGISTER_MAX: int(1, 100000, 10),
   RATE_LIMIT_REFRESH_MAX: int(1, 100000, 120),
   RATE_LIMIT_BOOKING_MAX: int(1, 100000, 20),
@@ -81,6 +82,7 @@ export function loadConfig(env = process.env) {
     rateLimit: Object.freeze({
       global: e.RATE_LIMIT_GLOBAL_MAX,
       login: e.RATE_LIMIT_LOGIN_MAX,
+      loginAccount: e.RATE_LIMIT_LOGIN_ACCOUNT_MAX,
       register: e.RATE_LIMIT_REGISTER_MAX,
       refresh: e.RATE_LIMIT_REFRESH_MAX,
       booking: e.RATE_LIMIT_BOOKING_MAX,

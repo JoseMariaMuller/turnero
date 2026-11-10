@@ -2,6 +2,10 @@ import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 4173;
 
+// Firefox y WebKit corren en el CI y con `npm run e2e:all`. No son el valor por defecto porque en
+// Windows necesitan librerías del sistema que no siempre están (Visual C++ Redistributable).
+const ALL_BROWSERS = Boolean(process.env.CI) || process.env.E2E_BROWSERS === 'all';
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
@@ -17,7 +21,16 @@ export default defineConfig({
     trace: 'retain-on-failure',
     locale: 'es-AR',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // Los flujos también corren en los motores de Firefox y Safari. Las capturas, solo en Chromium.
+    ...(ALL_BROWSERS
+      ? [
+          { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testIgnore: /screenshots/ },
+          { name: 'webkit', use: { ...devices['Desktop Safari'] }, testIgnore: /screenshots/ },
+        ]
+      : []),
+  ],
   webServer: {
     // Servidor real (Express + WebSocket + MongoDB en memoria) sirviendo el build de producción.
     command: 'node server/scripts/memory-server.js',
@@ -30,6 +43,7 @@ export default defineConfig({
       SCRYPT_LOG_N: '10',
       RATE_LIMIT_GLOBAL_MAX: '100000',
       RATE_LIMIT_LOGIN_MAX: '1000',
+      RATE_LIMIT_LOGIN_ACCOUNT_MAX: '1000',
       RATE_LIMIT_REGISTER_MAX: '1000',
       RATE_LIMIT_REFRESH_MAX: '1000',
       RATE_LIMIT_BOOKING_MAX: '1000',

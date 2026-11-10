@@ -304,6 +304,25 @@ describe('sesión', () => {
     expect(await session.refreshSession()).toBe(false);
   });
 
+  it('cambiar la contraseña renueva la sesión y borrar la cuenta la cierra', async () => {
+    const calls = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, init) => {
+        calls.push([init.method, url, init.body]);
+        if (init.method === 'DELETE') return new Response(null, { status: 204 });
+        return json(200, { user, accessToken: url.endsWith('/password') ? 'token-nuevo' : 'token-1' });
+      }),
+    );
+    await session.login({ email: user.email, password: 'x' });
+    await session.changePassword({ currentPassword: 'x', newPassword: 'y' });
+    expect(session.getUser()).toEqual(user);
+    await session.deleteAccount('y');
+    expect(calls.at(-1)).toEqual(['DELETE', '/api/auth/me', JSON.stringify({ password: 'y' })]);
+    expect(session.getUser()).toBeNull();
+    expect(session.hasSessionHint()).toBe(false);
+  });
+
   it('logout limpia la sesión aunque el servidor no responda', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(200, { user, accessToken: 't' })));
     await session.register({ name: 'Ana', email: user.email, password: 'x' });

@@ -12,6 +12,7 @@ import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { bookingRoutes } from './routes/bookings.js';
 import { businessRoutes } from './routes/businesses.js';
+import { createAccountService } from './services/account.js';
 import { createAuthService } from './services/auth.js';
 import { createBookingService } from './services/bookings.js';
 import { createTokenService } from './services/tokens.js';
@@ -28,6 +29,7 @@ export function createApp({ config, hub = null, logger = createLogger(config.log
   const tokens = createTokenService(config);
   const authService = createAuthService({ config, tokens });
   const bookingService = createBookingService({ hub, clock });
+  const accountService = createAccountService({ config, tokens, hub, clock });
   const { authenticate, optionalAuth, requireRole } = createAuthMiddleware(tokens);
   const limiters = createLimiters(config);
 
@@ -53,6 +55,11 @@ export function createApp({ config, hub = null, logger = createLogger(config.log
       referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     }),
   );
+  // La app no usa ninguna de estas capacidades: se le niegan también a cualquier script inyectado.
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    next();
+  });
   app.use(compression());
   app.use(requestLogger(logger));
 
@@ -71,7 +78,7 @@ export function createApp({ config, hub = null, logger = createLogger(config.log
   api.use(originGuard(config));
   api.use(express.json({ limit: '10kb' }));
   api.use(cookieParser());
-  api.use('/auth', authRoutes({ config, limiters, authService, authenticate }));
+  api.use('/auth', authRoutes({ config, limiters, authService, accountService, authenticate }));
   api.use('/businesses', businessRoutes({ authenticate, optionalAuth, requireRole, bookingService }));
   api.use('/bookings', bookingRoutes({ authenticate, limiters, bookingService }));
   api.use('/admin', adminRoutes({ authenticate, requireRole, tokens, hub }));

@@ -49,7 +49,7 @@ jobs:
   e2e:
     name: End-to-end, accesibilidad y Lighthouse
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,7 +61,7 @@ jobs:
           path: ~/.cache/mongodb-binaries
           key: mongodb-binaries-${{ runner.os }}-7
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run build
       - name: Playwright (carrera con dos navegadores, teclado, axe, responsive)
         run: npm run e2e

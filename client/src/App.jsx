@@ -8,6 +8,7 @@ const Business = lazy(() => import('./pages/Business.jsx'));
 const Login = lazy(() => import('./pages/Login.jsx'));
 const Register = lazy(() => import('./pages/Register.jsx'));
 const MyBookings = lazy(() => import('./pages/MyBookings.jsx'));
+const Account = lazy(() => import('./pages/Account.jsx'));
 const Owner = lazy(() => import('./pages/Owner.jsx'));
 const NotFound = lazy(() => import('./pages/NotFound.jsx'));
 
@@ -74,6 +75,7 @@ function Header() {
           </NavLink>
           {user && <NavLink to="/mis-turnos">Mis turnos</NavLink>}
           {user && user.role !== 'customer' && <NavLink to="/mi-negocio">Mi negocio</NavLink>}
+          {user && <NavLink to="/mi-cuenta">Mi cuenta</NavLink>}
           {user ? (
             <button type="button" onClick={leave}>
               Salir
@@ -120,6 +122,7 @@ export default function App() {
               <Route path="/crear-cuenta" element={<Register />} />
               <Route path="/mis-turnos" element={<MyBookings />} />
               <Route path="/mi-negocio" element={<Owner />} />
+              <Route path="/mi-cuenta" element={<Account />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
