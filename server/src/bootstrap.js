@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import bcrypt from 'bcryptjs';
+import { hashPassword } from './lib/password.js';
 import { Business } from './models/Business.js';
 import { User } from './models/User.js';
 
@@ -38,7 +38,7 @@ export async function ensureAdmin(config) {
   if (!config.admin) return null;
   const existing = await User.findOne({ email: config.admin.email });
   if (existing) return existing;
-  const passwordHash = await bcrypt.hash(config.admin.password, config.bcryptCost);
+  const passwordHash = await hashPassword(config.admin.password, config.passwordCost);
   return User.create({ name: 'Administración', email: config.admin.email, passwordHash, role: 'admin' });
 }
 
@@ -57,7 +57,7 @@ export async function seedDemo(config, { ownerPassword } = {}) {
     owner = await User.create({
       name: 'Negocios de muestra',
       email,
-      passwordHash: await bcrypt.hash(password, config.bcryptCost),
+      passwordHash: await hashPassword(password, config.passwordCost),
       role: 'owner',
     });
   }

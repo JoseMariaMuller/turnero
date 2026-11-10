@@ -31,8 +31,7 @@ export function createApp({ config, hub = null, logger = createLogger(config.log
   const { authenticate, optionalAuth, requireRole } = createAuthMiddleware(tokens);
   const limiters = createLimiters(config);
 
-  const connectSrc = ["'self'"];
-  if (config.publicOrigin) connectSrc.push(config.publicOrigin.replace(/^http/, 'ws'));
+  const connectSrc = ["'self'", ...new Set(config.wsOrigins)];
 
   app.use(
     helmet({
@@ -75,7 +74,7 @@ export function createApp({ config, hub = null, logger = createLogger(config.log
   api.use('/auth', authRoutes({ config, limiters, authService, authenticate }));
   api.use('/businesses', businessRoutes({ authenticate, optionalAuth, requireRole, bookingService }));
   api.use('/bookings', bookingRoutes({ authenticate, limiters, bookingService }));
-  api.use('/admin', adminRoutes({ authenticate, requireRole, tokens }));
+  api.use('/admin', adminRoutes({ authenticate, requireRole, tokens, hub }));
   api.use(apiNotFound);
   app.use('/api', api);
 

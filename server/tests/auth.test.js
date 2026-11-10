@@ -36,7 +36,7 @@ describe('registro', () => {
     const res = await register();
     const user = await User.findOne({ email: person.email }).select('+passwordHash');
     expect(user.passwordHash).not.toContain(PASSWORD);
-    expect(user.passwordHash).toMatch(/^\$2[aby]\$/);
+    expect(user.passwordHash).toMatch(/^scrypt\$10\$/);
 
     const raw = tokenOf(res).slice('tl_rt='.length);
     const stored = await RefreshToken.find();
@@ -62,7 +62,7 @@ describe('registro', () => {
   it.each([
     ['email inválido', { email: 'no-es-email' }],
     ['contraseña corta', { password: 'corta' }],
-    ['contraseña de más de 72 bytes', { password: 'ñ'.repeat(40) }],
+    ['contraseña de más de 128 caracteres', { password: 'x'.repeat(129) }],
     ['nombre vacío', { name: ' ' }],
     ['campo desconocido', { isAdmin: true }],
     ['email como objeto', { email: { $gt: '' } }],

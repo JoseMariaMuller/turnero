@@ -26,7 +26,7 @@ const fields = {
 
 const checkGrid = (value, ctx) => {
   const problem = gridProblem(value);
-  if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['schedule'], message: problem });
+  if (problem) ctx.addIssue({ code: 'custom', path: ['schedule'], message: problem });
 };
 
 const createBody = z

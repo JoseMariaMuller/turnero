@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
-import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { afterAll, beforeAll, beforeEach, inject } from 'vitest';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { ensureIndexes } from '../src/db.js';
+import { hashPassword } from '../src/lib/password.js';
 import { addDays, localParts, zonedToUtc } from '../src/lib/time.js';
 import { Business } from '../src/models/Business.js';
 import { User } from '../src/models/User.js';
@@ -19,7 +19,7 @@ export function testConfig(overrides = {}) {
   return loadConfig({
     NODE_ENV: 'test',
     JWT_ACCESS_SECRET: 'secreto-de-test-con-mas-de-32-caracteres-ok',
-    BCRYPT_COST: '4',
+    SCRYPT_LOG_N: '10',
     RATE_LIMIT_GLOBAL_MAX: '100000',
     RATE_LIMIT_LOGIN_MAX: '100000',
     RATE_LIMIT_REGISTER_MAX: '100000',
@@ -52,7 +52,7 @@ export async function createUser({ role = 'customer', config = testConfig(), ...
   const user = await User.create({
     name: `Persona ${counter}`,
     email: `persona${counter}-${randomUUID().slice(0, 6)}@test.dev`,
-    passwordHash: await bcrypt.hash(PASSWORD, 4),
+    passwordHash: await hashPassword(PASSWORD, 10),
     role,
     ...fields,
   });

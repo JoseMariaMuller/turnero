@@ -149,6 +149,8 @@ describe('config', () => {
     expect(config.cookieSecure).toBe(false);
     expect(config.serveClient).toBe(false);
     expect(config.admin).toBeNull();
+    expect(config.passwordCost).toBe(15);
+    expect(config.wsOrigins).toEqual([]);
     expect(loadConfig({}).accessSecret).not.toBe(config.accessSecret);
   });
 
@@ -165,6 +167,7 @@ describe('config', () => {
     expect(config.trustProxy).toBe(1);
     expect(config.serveClient).toBe(true);
     expect(config.publicOrigin).toBe('https://turnero.example.com');
+    expect(config.wsOrigins).toEqual(['wss://turnero.example.com']);
   });
 
   it('rechaza valores inválidos con un mensaje legible', () => {

@@ -1,5 +1,5 @@
-import bcrypt from 'bcryptjs';
 import { AppError, isDuplicateKey, unauthorized } from '../lib/errors.js';
+import { hashPassword, verifyPassword } from '../lib/password.js';
 import { User } from '../models/User.js';
 
 export function createAuthService({ config, tokens }) {
@@ -14,7 +14,7 @@ export function createAuthService({ config, tokens }) {
   }
 
   async function register({ name, email, password, role }) {
-    const passwordHash = await bcrypt.hash(password, config.bcryptCost);
+    const passwordHash = await hashPassword(password, config.passwordCost);
     let user;
     try {
       user = await User.create({ name, email, passwordHash, role });
@@ -28,8 +28,8 @@ export function createAuthService({ config, tokens }) {
   async function login({ email, password }) {
     const user = await User.findOne({ email }).select('+passwordHash');
     // Se compara siempre contra algún hash para que el tiempo de respuesta no delate si el email existe.
-    dummyHash ??= await bcrypt.hash('no-existe-esta-cuenta', config.bcryptCost);
-    const ok = await bcrypt.compare(password, user?.passwordHash ?? dummyHash);
+    dummyHash ??= await hashPassword('no-existe-esta-cuenta', config.passwordCost);
+    const ok = await verifyPassword(password, user?.passwordHash ?? dummyHash);
     if (!user || !ok) throw unauthorized('INVALID_CREDENTIALS', 'Email o contraseña incorrectos');
     return session(user);
   }

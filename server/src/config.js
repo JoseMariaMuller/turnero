@@ -16,15 +16,19 @@ const envSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET necesita al menos 32 caracteres').optional(),
   ACCESS_TOKEN_TTL_SECONDS: int(30, 3600, 900),
   REFRESH_TOKEN_TTL_DAYS: int(1, 90, 30),
-  BCRYPT_COST: int(4, 15, 12),
+  // log2 del costo de scrypt: 15 equivale a N=32768 (unos 32 MB por hash).
+  SCRYPT_LOG_N: int(10, 20, 15),
   PUBLIC_ORIGIN: z.string().url().optional(),
-  TRUST_PROXY: int(0, 5, 0).optional(),
+  // Render la define sola con la URL pública del servicio.
+  RENDER_EXTERNAL_URL: z.string().url().optional(),
+  // Sin valor por defecto acá: depende del entorno y se resuelve más abajo.
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).optional(),
   SERVE_CLIENT: flag,
   SEED_DEMO: flag,
   ADMIN_EMAIL: z.string().email().optional(),
   ADMIN_PASSWORD: z.string().min(12).max(72).optional(),
   LOG_LEVEL: z.enum(['silent', 'error', 'warn', 'info']).optional(),
-  RATE_LIMIT_GLOBAL_MAX: int(1, 100000, 600),
+  RATE_LIMIT_GLOBAL_MAX: int(1, 100000, 1500),
   RATE_LIMIT_LOGIN_MAX: int(1, 100000, 10),
   RATE_LIMIT_REGISTER_MAX: int(1, 100000, 10),
   RATE_LIMIT_REFRESH_MAX: int(1, 100000, 120),
@@ -61,8 +65,12 @@ export function loadConfig(env = process.env) {
     accessSecret: e.JWT_ACCESS_SECRET ?? randomBytes(48).toString('hex'),
     accessTtlSeconds: e.ACCESS_TOKEN_TTL_SECONDS,
     refreshTtlMs: e.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
-    bcryptCost: e.BCRYPT_COST,
+    passwordCost: e.SCRYPT_LOG_N,
     publicOrigin: e.PUBLIC_ORIGIN ? new URL(e.PUBLIC_ORIGIN).origin : null,
+    // Orígenes WebSocket que se declaran en la CSP (algunos navegadores no los deducen de 'self').
+    wsOrigins: [e.PUBLIC_ORIGIN, e.RENDER_EXTERNAL_URL]
+      .filter(Boolean)
+      .map((url) => new URL(url).origin.replace(/^http/, 'ws')),
     trustProxy: e.TRUST_PROXY ?? (isProd ? 1 : 0),
     cookieSecure: isProd,
     serveClient: e.SERVE_CLIENT ?? isProd,

@@ -39,6 +39,7 @@ export function toPublicBusiness(b) {
     slotMinutes: b.slotMinutes,
     schedule: b.schedule.map(({ weekday, open, close }) => ({ weekday, open, close })),
     maxAdvanceDays: b.maxAdvanceDays,
+    active: b.active,
   };
 }
 

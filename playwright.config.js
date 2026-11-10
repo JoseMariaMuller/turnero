@@ -27,7 +27,7 @@ export default defineConfig({
     env: {
       PORT: String(PORT),
       LOG_LEVEL: 'warn',
-      BCRYPT_COST: '6',
+      SCRYPT_LOG_N: '10',
       RATE_LIMIT_GLOBAL_MAX: '100000',
       RATE_LIMIT_LOGIN_MAX: '1000',
       RATE_LIMIT_REGISTER_MAX: '1000',

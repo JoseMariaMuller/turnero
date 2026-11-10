@@ -6,11 +6,11 @@ export const REFRESH_COOKIE = 'tl_rt';
 
 const email = z.string().trim().toLowerCase().max(254).email('Email inválido');
 
-// bcrypt solo mira los primeros 72 bytes: se rechaza lo que exceda en vez de truncarlo en silencio.
+// El máximo evita que una contraseña gigante se use para gastar CPU en el hash.
 const password = z
   .string()
   .min(10, 'La contraseña necesita al menos 10 caracteres')
-  .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'La contraseña es demasiado larga');
+  .max(128, 'La contraseña es demasiado larga');
 
 const registerBody = z.strictObject({
   name: z.string().trim().min(2, 'Decinos tu nombre').max(80),

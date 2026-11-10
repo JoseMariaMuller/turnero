@@ -617,6 +617,8 @@ main:focus {
 }
 
 .page {
+  /* Reserva alto mientras carga: el pie no salta cuando llega el contenido. */
+  min-height: 75vh;
   padding-block: clamp(1.5rem, 4vw, 2.75rem) 4rem;
 }
 
