@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
+import AuthPanel from '../components/AuthPanel.jsx';
 import { Field, fieldErrors, safeReturnPath, useTitle } from '../components/ui.jsx';
 
 export default function Register() {
@@ -38,52 +39,56 @@ export default function Register() {
   const general = error && Object.keys(errors).length === 0 ? error.message : null;
 
   return (
-    <div className="wrap page">
-      <h1>Crear cuenta</h1>
-      <form className="form" onSubmit={submit} noValidate>
-        {general && (
-          <p className="form__error" role="alert">
-            {general}.
+    <div className="auth">
+      <div className="auth__main">
+        <h1>Crear cuenta</h1>
+        <p className="auth__lead muted">Para reservar turnos o abrir la agenda de tu negocio.</p>
+        <form className="form" onSubmit={submit} noValidate>
+          {general && (
+            <p className="form__error" role="alert">
+              {general}.
+            </p>
+          )}
+          <fieldset>
+            <legend className="legend">¿Para qué la vas a usar?</legend>
+            <div className="choices">
+              <label className="choice">
+                <input
+                  type="radio"
+                  name="role"
+                  value="customer"
+                  checked={role === 'customer'}
+                  onChange={() => setRole('customer')}
+                />
+                Quiero reservar turnos
+              </label>
+              <label className="choice">
+                <input type="radio" name="role" value="owner" checked={role === 'owner'} onChange={() => setRole('owner')} />
+                Tengo un negocio y quiero dar turnos
+              </label>
+            </div>
+          </fieldset>
+          <Field id="name" name="name" label="Nombre" autoComplete="name" required error={errors.name} />
+          <Field id="email" name="email" type="email" label="Email" autoComplete="email" required error={errors.email} />
+          <Field
+            id="password"
+            name="password"
+            type="password"
+            label="Contraseña"
+            hint="Al menos 10 caracteres."
+            autoComplete="new-password"
+            required
+            error={errors.password}
+          />
+          <button type="submit" className="btn" disabled={busy}>
+            {busy ? 'Creando cuenta' : 'Crear cuenta'}
+          </button>
+          <p className="form__foot">
+            ¿Ya tenés cuenta? <Link to={`/ingresar?volver=${encodeURIComponent(back)}`}>Ingresar</Link>
           </p>
-        )}
-        <fieldset>
-          <legend className="legend">¿Para qué la vas a usar?</legend>
-          <div className="choices">
-            <label className="choice">
-              <input
-                type="radio"
-                name="role"
-                value="customer"
-                checked={role === 'customer'}
-                onChange={() => setRole('customer')}
-              />
-              Quiero reservar turnos
-            </label>
-            <label className="choice">
-              <input type="radio" name="role" value="owner" checked={role === 'owner'} onChange={() => setRole('owner')} />
-              Tengo un negocio y quiero dar turnos
-            </label>
-          </div>
-        </fieldset>
-        <Field id="name" name="name" label="Nombre" autoComplete="name" required error={errors.name} />
-        <Field id="email" name="email" type="email" label="Email" autoComplete="email" required error={errors.email} />
-        <Field
-          id="password"
-          name="password"
-          type="password"
-          label="Contraseña"
-          hint="Al menos 10 caracteres."
-          autoComplete="new-password"
-          required
-          error={errors.password}
-        />
-        <button type="submit" className="btn" disabled={busy}>
-          {busy ? 'Creando cuenta' : 'Crear cuenta'}
-        </button>
-        <p className="form__foot">
-          ¿Ya tenés cuenta? <Link to={`/ingresar?volver=${encodeURIComponent(back)}`}>Ingresar</Link>
-        </p>
-      </form>
+        </form>
+      </div>
+      <AuthPanel />
     </div>
   );
 }

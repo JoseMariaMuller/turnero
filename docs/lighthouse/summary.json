@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-10T02:55:38.025Z",
+  "date": "2026-11-11T01:27:46.074Z",
   "runsPerPage": 3,
   "minimum": 95,
   "results": [
@@ -14,9 +14,9 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 756,
-        "lcpMs": 756,
-        "tbtMs": 8,
+        "fcpMs": 759,
+        "lcpMs": 759,
+        "tbtMs": 14,
         "cls": 0
       },
       "failedAudits": []
@@ -33,8 +33,8 @@
       },
       "metrics": {
         "fcpMs": 755,
-        "lcpMs": 2327,
-        "tbtMs": 18,
+        "lcpMs": 2346,
+        "tbtMs": 35,
         "cls": 0
       },
       "failedAudits": []
@@ -50,9 +50,27 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 758,
-        "lcpMs": 2057,
-        "tbtMs": 41,
+        "fcpMs": 754,
+        "lcpMs": 2029,
+        "tbtMs": 23,
+        "cls": 0
+      },
+      "failedAudits": []
+    },
+    {
+      "page": "crear-cuenta",
+      "route": "/crear-cuenta",
+      "formFactor": "mobile",
+      "scores": {
+        "performance": 99,
+        "accessibility": 100,
+        "best-practices": 100,
+        "seo": 100
+      },
+      "metrics": {
+        "fcpMs": 755,
+        "lcpMs": 2029,
+        "tbtMs": 23,
         "cls": 0
       },
       "failedAudits": []
@@ -68,9 +86,9 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 211,
-        "lcpMs": 211,
-        "tbtMs": 0,
+        "fcpMs": 206,
+        "lcpMs": 206,
+        "tbtMs": 26,
         "cls": 0
       },
       "failedAudits": []
@@ -86,8 +104,8 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 203,
-        "lcpMs": 503,
+        "fcpMs": 205,
+        "lcpMs": 509,
         "tbtMs": 0,
         "cls": 0
       },
@@ -104,7 +122,25 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 325,
+        "fcpMs": 204,
+        "lcpMs": 463,
+        "tbtMs": 0,
+        "cls": 0
+      },
+      "failedAudits": []
+    },
+    {
+      "page": "crear-cuenta",
+      "route": "/crear-cuenta",
+      "formFactor": "desktop",
+      "scores": {
+        "performance": 100,
+        "accessibility": 100,
+        "best-practices": 100,
+        "seo": 100
+      },
+      "metrics": {
+        "fcpMs": 204,
         "lcpMs": 464,
         "tbtMs": 0,
         "cls": 0

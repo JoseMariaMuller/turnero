@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
+import AuthPanel from '../components/AuthPanel.jsx';
 import { Field, fieldErrors, safeReturnPath, useTitle } from '../components/ui.jsx';
 
 export default function Login() {
@@ -32,31 +33,35 @@ export default function Login() {
   const general = error && Object.keys(errors).length === 0 ? error.message : null;
 
   return (
-    <div className="wrap page">
-      <h1>Ingresar</h1>
-      <form className="form" onSubmit={submit} noValidate>
-        {general && (
-          <p className="form__error" role="alert">
-            {general}.
+    <div className="auth">
+      <div className="auth__main">
+        <h1>Ingresar</h1>
+        <p className="auth__lead muted">Para reservar y ver tus turnos.</p>
+        <form className="form" onSubmit={submit} noValidate>
+          {general && (
+            <p className="form__error" role="alert">
+              {general}.
+            </p>
+          )}
+          <Field id="email" name="email" type="email" label="Email" autoComplete="email" required error={errors.email} />
+          <Field
+            id="password"
+            name="password"
+            type="password"
+            label="Contraseña"
+            autoComplete="current-password"
+            required
+            error={errors.password}
+          />
+          <button type="submit" className="btn" disabled={busy}>
+            {busy ? 'Ingresando' : 'Ingresar'}
+          </button>
+          <p className="form__foot">
+            ¿Primera vez? <Link to={`/crear-cuenta?volver=${encodeURIComponent(back)}`}>Crear cuenta</Link>
           </p>
-        )}
-        <Field id="email" name="email" type="email" label="Email" autoComplete="email" required error={errors.email} />
-        <Field
-          id="password"
-          name="password"
-          type="password"
-          label="Contraseña"
-          autoComplete="current-password"
-          required
-          error={errors.password}
-        />
-        <button type="submit" className="btn" disabled={busy}>
-          {busy ? 'Ingresando' : 'Ingresar'}
-        </button>
-        <p className="form__foot">
-          ¿Primera vez? <Link to={`/crear-cuenta?volver=${encodeURIComponent(back)}`}>Crear cuenta</Link>
-        </p>
-      </form>
+        </form>
+      </div>
+      <AuthPanel />
     </div>
   );
 }

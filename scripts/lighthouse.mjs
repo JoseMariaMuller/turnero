@@ -24,6 +24,7 @@ const PAGES = [
   ['portada', '/'],
   ['negocio', '/n/la-redonda-futbol-5'],
   ['ingresar', '/ingresar'],
+  ['crear-cuenta', '/crear-cuenta'],
 ];
 const CATEGORIES = ['performance', 'accessibility', 'best-practices', 'seo'];
 
@@ -95,7 +96,7 @@ try {
       const ok = scores.performance >= MINIMUM && scores.accessibility >= MINIMUM;
       if (!ok) failed = true;
       console.log(
-        `${ok ? 'OK  ' : 'BAJO'} ${formFactor.padEnd(7)} ${name.padEnd(9)} ` +
+        `${ok ? 'OK  ' : 'BAJO'} ${formFactor.padEnd(7)} ${name.padEnd(12)}` +
           `perf ${scores.performance}  a11y ${scores.accessibility}  bp ${scores['best-practices']}  seo ${scores.seo}  ` +
           `LCP ${result.metrics.lcpMs}ms  TBT ${result.metrics.tbtMs}ms  CLS ${result.metrics.cls}` +
           (result.failedAudits.length ? `  fallan: ${result.failedAudits.join(', ')}` : ''),

@@ -1188,6 +1188,174 @@ a.stub:hover .stub__go {
   font-size: var(--t-s);
 }
 
+/* ---------- Ingresar y crear cuenta ---------- */
+
+/*
+ * En celular y tablet angosta: el formulario primero y, debajo, una franja azul
+ * con una fila de numeritos quietos. Desde 56rem (el mismo corte de la portada):
+ * formulario a la izquierda y la agenda completa a la derecha, a toda altura.
+ */
+.auth {
+  display: flex;
+  flex-direction: column;
+  /* Las columnas se miden contra este ancho para alinear el formulario con el encabezado. */
+  container-type: inline-size;
+}
+
+.auth__main {
+  padding: clamp(1.5rem, 4vw, 2.75rem) var(--gutter) 2.5rem;
+}
+
+.auth__lead {
+  max-width: 28rem;
+  margin-top: 0.5rem;
+}
+
+.auth-panel {
+  padding: 1.1rem var(--gutter) 1rem;
+  background: var(--azul);
+  color: var(--blanco);
+}
+
+.auth-panel__inner {
+  display: grid;
+  gap: 1.75rem;
+  max-width: 24rem;
+  margin-inline: auto;
+}
+
+.auth-panel__title,
+.auth-panel__note {
+  display: none;
+}
+
+.agenda {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.agenda__row {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* En la franja de celular entra una sola fila. */
+.agenda__row--extra {
+  display: none;
+}
+
+.agenda text {
+  font-family: var(--font);
+  text-anchor: middle;
+  fill: var(--tinta);
+}
+
+.agenda__time {
+  font-stretch: 62%;
+  font-weight: 700;
+  font-size: 38px;
+}
+
+.agenda__label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.agenda .agenda__text--light {
+  fill: var(--blanco);
+}
+
+@media (min-width: 56rem) {
+  .auth {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    min-height: 100vh;
+  }
+
+  .auth__main {
+    padding-bottom: 4rem;
+    padding-inline-start: max(var(--gutter), calc((100cqi - var(--max)) / 2 + var(--gutter)));
+  }
+
+  /* El titular del panel arranca a la misma altura que el del formulario. */
+  .auth-panel {
+    padding: clamp(1.5rem, 4vw, 2.75rem) clamp(1.5rem, 4vw, 3.5rem) 4rem;
+  }
+
+  .auth-panel__inner {
+    position: sticky;
+    top: clamp(1.5rem, 4vw, 2.75rem);
+    max-width: 34rem;
+  }
+
+  .auth-panel__title {
+    display: block;
+    font-stretch: 125%;
+    font-weight: 800;
+    font-size: clamp(1.75rem, 3.4cqi, 2.9rem);
+    line-height: 0.98;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+
+  .auth-panel__note {
+    display: block;
+    font-size: var(--t-m);
+    font-weight: 500;
+  }
+
+  .agenda__row--extra {
+    display: block;
+  }
+}
+
+/*
+ * Sin animar, la agenda es el cuadro final: cinco turnos dados y dos libres.
+ * Con movimiento y en escritorio, se van sellando de a uno, una sola vez,
+ * con el mismo golpe de sello de la grilla real. Solo transform y opacity.
+ */
+.agenda__taken {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (min-width: 56rem) and (prefers-reduced-motion: no-preference) {
+  .agenda__taken {
+    animation: agenda-sello 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+  }
+  .agenda__taken--1 {
+    animation-delay: 700ms;
+  }
+  .agenda__taken--2 {
+    animation-delay: 1500ms;
+  }
+  .agenda__taken--3 {
+    animation-delay: 2300ms;
+  }
+  .agenda__taken--4 {
+    animation-delay: 3100ms;
+  }
+  .agenda__taken--5 {
+    animation-delay: 3900ms;
+  }
+}
+
+@keyframes agenda-sello {
+  from {
+    opacity: 0;
+    transform: scale(1.14) rotate(-4deg);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* ---------- Listas de turnos ---------- */
 
 .rows {

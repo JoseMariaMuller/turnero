@@ -2,6 +2,8 @@ import { Component, lazy, Suspense, useEffect, useRef } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
 import Home from './pages/Home.jsx';
+// El panel de Ingresar y Crear cuenta viaja acá (1 kB): como archivo aparte suma un pedido de red y atrasa el LCP en celular.
+import './components/AuthPanel.jsx';
 
 // La portada viaja en el paquete inicial; el resto se descarga al navegar.
 const Business = lazy(() => import('./pages/Business.jsx'));
