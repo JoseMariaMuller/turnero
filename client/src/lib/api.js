@@ -89,6 +89,9 @@ async function send(path, { method = 'GET', body, auth = true } = {}) {
   return data;
 }
 
+/** Respuestas 401 que se arreglan renovando la sesión con la cookie. */
+const RENEWABLE = new Set(['TOKEN_EXPIRED', 'INVALID_TOKEN', 'SESSION_REVOKED']);
+
 let refreshing = null;
 
 /**
@@ -125,7 +128,7 @@ export async function api(path, options = {}) {
   try {
     return await send(path, options);
   } catch (err) {
-    const expired = err.status === 401 && (err.code === 'TOKEN_EXPIRED' || err.code === 'INVALID_TOKEN');
+    const expired = err.status === 401 && RENEWABLE.has(err.code);
     if (!expired || options.auth === false) throw err;
     await refreshSession();
     return send(path, options);
@@ -162,6 +165,28 @@ export async function changePassword(fields) {
 export async function deleteAccount(password) {
   await api('/auth/me', { method: 'DELETE', body: { password } });
   setSession({ user: null, accessToken: null });
+}
+
+/** Pide el link de recuperación. La respuesta es la misma exista o no la cuenta. */
+export function requestPasswordReset(email) {
+  return send('/auth/password/forgot', { method: 'POST', body: { email }, auth: false });
+}
+
+/** Cambia la contraseña con el link del email. El servidor cierra todas las sesiones, también la de esta pestaña. */
+export async function resetPassword({ token, password }) {
+  await send('/auth/password/reset', { method: 'POST', body: { token, password }, auth: false });
+  setSession({ user: null, accessToken: null });
+}
+
+/** Confirma el email con el link recibido. Si hay sesión, la cuenta en pantalla queda al día. */
+export async function verifyEmail(token) {
+  await send('/auth/email/verify', { method: 'POST', body: { token }, auth: false });
+  if (session.user) setSession({ ...session, user: { ...session.user, emailVerified: true } });
+}
+
+/** Reenvía el link de verificación a la cuenta con sesión. */
+export function resendVerification() {
+  return api('/auth/email/verification', { method: 'POST', body: {} });
 }
 
 /** Solo para tests. */

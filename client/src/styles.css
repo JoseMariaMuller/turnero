@@ -1408,6 +1408,65 @@ a.stub:hover .stub__go {
   margin-top: 2.5rem;
 }
 
+/* ---------- Administración ---------- */
+
+/* Etiqueta de estado: un sello chico. El rojo se reserva para lo dado de baja o cancelado. */
+.tag {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border: 1.5px solid var(--tinta);
+  border-radius: 99px;
+  background: var(--blanco);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  font-stretch: 100%;
+  letter-spacing: 0;
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.tag--off {
+  border-color: var(--sello);
+  color: var(--sello);
+}
+
+.admin__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  margin-top: 1rem;
+}
+
+.admin__tools .field {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+}
+
+.admin__count {
+  margin-top: 0.75rem;
+  font-size: var(--t-s);
+}
+
+.admin__tools .admin__count {
+  margin: 0 0 0.7rem;
+}
+
+.admin__side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.9rem;
+  font-size: var(--t-s);
+}
+
+/* Un email largo no ensancha la página en celular. */
+.admin__break {
+  overflow-wrap: anywhere;
+}
+
 .tabs {
   display: flex;
   flex-wrap: wrap;

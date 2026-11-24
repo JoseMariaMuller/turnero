@@ -50,6 +50,12 @@ export function formatDayLong(day) {
   return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} de ${MONTHS[date.getUTCMonth()]}`;
 }
 
+/** Fecha de un instante ISO, en UTC: "10 de noviembre de 2026". Para fechas de alta, donde la hora no importa. */
+export function formatInstantDay(iso) {
+  const date = new Date(iso);
+  return `${date.getUTCDate()} de ${MONTHS[date.getUTCMonth()]} de ${date.getUTCFullYear()}`;
+}
+
 /** Partes cortas para el selector de días: { weekday: 'mar', number: 10 } */
 export function dayParts(day) {
   const date = toDate(day);

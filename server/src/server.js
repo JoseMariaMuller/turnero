@@ -7,6 +7,15 @@ import { connectDb, disconnectDb, ensureIndexes } from './db.js';
 import { createLogger } from './lib/logger.js';
 import { createHub } from './realtime/hub.js';
 
+/*
+ * Topes contra conexiones lentas a propósito (slowloris): cuánto puede tardar un
+ * cliente en mandar las cabeceras y el pedido entero. Los cuerpos pesan a lo sumo
+ * 10 kB, así que 30 s sobran hasta en una red mala. No afectan a los WebSockets:
+ * una vez hecho el upgrade, la conexión deja de ser un pedido HTTP.
+ */
+export const HEADERS_TIMEOUT_MS = 15_000;
+export const REQUEST_TIMEOUT_MS = 30_000;
+
 /** Conecta la base, garantiza índices y recién entonces empieza a escuchar. */
 export async function start({ config = loadConfig(), logger = createLogger(config.logLevel) } = {}) {
   if (!config.mongoUri) throw new Error('Falta MONGODB_URI');
@@ -17,6 +26,8 @@ export async function start({ config = loadConfig(), logger = createLogger(confi
   const hub = createHub({ config, logger });
   const app = createApp({ config, hub, logger });
   const server = http.createServer(app);
+  server.headersTimeout = HEADERS_TIMEOUT_MS;
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
   hub.attach(server);
 
   await new Promise((resolve, reject) => {

@@ -24,8 +24,21 @@ const loginBody = z.strictObject({ email, password: z.string().min(1).max(200) }
 const emptyBody = z.strictObject({});
 const passwordBody = z.strictObject({ currentPassword: z.string().min(1).max(200), newPassword: password });
 const deleteBody = z.strictObject({ password: z.string().min(1).max(200) });
+const forgotBody = z.strictObject({ email });
+// El token es base64url de 32 bytes (43 caracteres). Los topes cortan basura antes de consultar la base.
+const linkToken = z.string().regex(/^[A-Za-z0-9_-]{20,128}$/, 'Link inválido');
+const resetBody = z.strictObject({ token: linkToken, password });
+const verifyBody = z.strictObject({ token: linkToken });
 
-export function authRoutes({ config, limiters, authService, accountService, authenticate }) {
+export function authRoutes({
+  config,
+  limiters,
+  authService,
+  accountService,
+  recoveryService,
+  background,
+  authenticate,
+}) {
   const router = Router();
 
   // La cookie solo viaja a /api/auth, nunca a JavaScript ni a otros sitios.
@@ -38,10 +51,18 @@ export function authRoutes({ config, limiters, authService, accountService, auth
   const setRefresh = (res, token) => res.cookie(REFRESH_COOKIE, token, { ...cookieOptions, maxAge: config.refreshTtlMs });
   const clearRefresh = (res) => res.clearCookie(REFRESH_COOKIE, cookieOptions);
   const publicSession = ({ user, accessToken }) => ({ user, accessToken });
+  // Los links de los emails apuntan al origen público. Fuera de producción puede no estar definido:
+  // ahí se usa el del pedido, que en producción no es confiable (lo elige quien llama).
+  const linkOrigin = (req) => config.publicOrigin ?? `${req.protocol}://${req.get('host')}`;
 
   router.post('/register', limiters.register, validate({ body: registerBody }), async (req, res) => {
     const session = await authService.register(req.valid.body);
     setRefresh(res, session.refreshToken);
+    // El mail de verificación sale después de responder: registrarse no espera al servidor de correo.
+    const origin = linkOrigin(req);
+    background.run('verification_email', () =>
+      recoveryService.sendVerification({ userId: session.user.id, origin }),
+    );
     res.status(201).json(publicSession(session));
   });
 
@@ -83,6 +104,43 @@ export function authRoutes({ config, limiters, authService, accountService, auth
     await accountService.deleteAccount({ userId: req.user.id, password: req.valid.body.password });
     clearRefresh(res);
     res.status(204).end();
+  });
+
+  /**
+   * Pide el link para elegir una contraseña nueva. Responde lo mismo exista o
+   * no la cuenta, y lo hace antes de buscarla: ni el texto ni el tiempo de
+   * respuesta dicen si ese email está registrado.
+   */
+  router.post(
+    '/password/forgot',
+    limiters.recovery,
+    limiters.recoveryAccount,
+    validate({ body: forgotBody }),
+    (req, res) => {
+      recoveryService.assertMailEnabled();
+      const origin = linkOrigin(req);
+      background.run('reset_email', () => recoveryService.requestPasswordReset({ email: req.valid.body.email, origin }));
+      res.status(202).json({ message: 'Si hay una cuenta con ese email, te mandamos un link para elegir una contraseña nueva' });
+    },
+  );
+
+  // Mismo límite que el login: probar tokens a ciegas es adivinar una credencial.
+  router.post('/password/reset', limiters.login, validate({ body: resetBody }), async (req, res) => {
+    await recoveryService.resetPassword(req.valid.body);
+    clearRefresh(res);
+    res.status(204).end();
+  });
+
+  router.post('/email/verify', limiters.login, validate({ body: verifyBody }), async (req, res) => {
+    await recoveryService.verifyEmail(req.valid.body);
+    res.status(204).end();
+  });
+
+  /** Reenvía el link de verificación a la cuenta con sesión. */
+  router.post('/email/verification', authenticate, limiters.verification, validate({ body: emptyBody }), async (req, res) => {
+    recoveryService.assertMailEnabled();
+    const sent = await recoveryService.sendVerification({ userId: req.user.id, origin: linkOrigin(req) });
+    res.status(202).json({ sent });
   });
 
   return router;

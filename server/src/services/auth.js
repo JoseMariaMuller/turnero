@@ -41,8 +41,15 @@ export function createAuthService({ config, tokens }) {
     return { user: user.toPublic(), accessToken: tokens.signAccess(user), refreshToken };
   }
 
+  /**
+   * Cierra la sesión de este dispositivo y sube la versión de sesión de la
+   * cuenta: el access token que quedó en la pestaña (o en manos de quien lo
+   * haya copiado) deja de servir ya. Los demás dispositivos conservan su
+   * refresh token y renuevan solos en el siguiente pedido.
+   */
   async function logout(rawToken) {
-    await tokens.revoke(rawToken);
+    const userId = await tokens.revoke(rawToken);
+    if (userId) await User.updateOne({ _id: userId }, { $inc: { sessionVersion: 1 } });
   }
 
   async function me(userId) {

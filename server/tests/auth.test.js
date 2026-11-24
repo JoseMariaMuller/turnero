@@ -21,7 +21,13 @@ describe('registro', () => {
   it('crea la cuenta, devuelve access token y deja el refresh en una cookie blindada', async () => {
     const res = await register();
     expect(res.status).toBe(201);
-    expect(res.body.user).toEqual({ id: expect.any(String), name: 'Ana Ruiz', email: 'ana@test.dev', role: 'customer' });
+    expect(res.body.user).toEqual({
+      id: expect.any(String),
+      name: 'Ana Ruiz',
+      email: 'ana@test.dev',
+      role: 'customer',
+      emailVerified: false,
+    });
     expect(res.body.accessToken).toEqual(expect.any(String));
     expect(res.body).not.toHaveProperty('refreshToken');
     expect(res.headers['cache-control']).toBe('no-store');

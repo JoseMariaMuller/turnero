@@ -1,7 +1,9 @@
+import mongoose from 'mongoose';
 import { AppError, unauthorized } from '../lib/errors.js';
 import { hashPassword, verifyPassword } from '../lib/password.js';
 import { Booking } from '../models/Booking.js';
 import { Business } from '../models/Business.js';
+import { EmailToken } from '../models/EmailToken.js';
 import { RefreshToken } from '../models/RefreshToken.js';
 import { User } from '../models/User.js';
 
@@ -23,10 +25,14 @@ export function createAccountService({ config, tokens, hub = null, clock = () =>
   /** Cancela turnos futuros y avisa en vivo que esos horarios quedaron libres. */
   async function releaseBookings(filter, cancelledBy) {
     const now = clock();
-    const bookings = await Booking.find({ ...filter, status: 'confirmed', startsAt: { $gt: now } }).lean();
+    const bookings = await Booking.find({
+      ...filter,
+      status: 'confirmed',
+      startsAt: mongoose.trusted({ $gt: now }),
+    }).lean();
     if (bookings.length === 0) return 0;
     await Booking.updateMany(
-      { _id: { $in: bookings.map((b) => b._id) }, status: 'confirmed' },
+      { _id: mongoose.trusted({ $in: bookings.map((b) => b._id) }), status: 'confirmed' },
       { $set: { status: 'cancelled', cancelledAt: now, cancelledBy } },
     );
     for (const booking of bookings) {
@@ -51,6 +57,8 @@ export function createAccountService({ config, tokens, hub = null, clock = () =>
       throw new AppError(400, 'SAME_PASSWORD', 'La contraseña nueva tiene que ser distinta de la actual');
     }
     user.passwordHash = await hashPassword(newPassword, config.passwordCost);
+    // Los access tokens ya emitidos dejan de servir en el acto; el que se devuelve abajo lleva la versión nueva.
+    user.sessionVersion += 1;
     await user.save();
     await tokens.revokeAllForUser(user._id);
     return {
@@ -72,10 +80,11 @@ export function createAccountService({ config, tokens, hub = null, clock = () =>
     const businesses = await Business.find({ owner: user._id }).select('_id').lean();
     if (businesses.length > 0) {
       const ids = businesses.map((b) => b._id);
-      await Business.updateMany({ _id: { $in: ids } }, { $set: { active: false } });
-      await releaseBookings({ business: { $in: ids } }, user._id);
+      await Business.updateMany({ _id: mongoose.trusted({ $in: ids }) }, { $set: { active: false } });
+      await releaseBookings({ business: mongoose.trusted({ $in: ids }) }, user._id);
     }
     await RefreshToken.deleteMany({ user: user._id });
+    await EmailToken.deleteMany({ user: user._id });
     await user.deleteOne();
   }
 

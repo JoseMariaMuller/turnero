@@ -132,7 +132,7 @@ En orden de probabilidad:
 - Las consultas de listado tienen tope (100 o 200) pero no paginación.
 - No hay interfaz de administración: las rutas `/api/admin` se usan por API.
 - El tope de 5 negocios por cuenta y el bloqueo de cambio de grilla son "consultar y después escribir": dos pedidos simultáneos pueden saltearlos. No comprometen reservas.
-- Cerrar sesión o cambiar la contraseña revoca los refresh tokens, pero un access token ya emitido sigue sirviendo hasta 15 minutos para acciones de cliente (reservar y cancelar los turnos propios). Las rutas privilegiadas y la cuenta borrada ya no tienen esa ventana.
+- **Mejora pendiente: revocar el access token en el acto.** Cerrar sesión o cambiar la contraseña revoca los refresh tokens, pero un access token ya emitido sigue sirviendo hasta 15 minutos para acciones de cliente (reservar y cancelar los turnos propios). Las rutas privilegiadas y la cuenta borrada ya no tienen esa ventana. La solución prevista es un número de versión de sesión en la cuenta, incluido en el token y comparado en `authenticate`, que se incrementa al cerrar sesión o cambiar la contraseña. Cuesta alrededor de medio día y suma una consulta a la base por pedido autenticado. Mientras tanto, la ventana se achica bajando `ACCESS_TOKEN_TTL_SECONDS`.
 - El límite de login por cuenta permite que alguien bloquee por 15 minutos el ingreso de una cuenta ajena. Es el costo habitual de esa defensa.
 - El registro confirma si un email ya existe.
 - Borrar una cuenta de negocio cancela los turnos de sus clientes sin avisarles por fuera de la app: no hay envío de email.

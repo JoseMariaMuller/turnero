@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { Field, fieldErrors, RequireAuth, useTitle } from '../components/ui.jsx';
-import { changePassword, deleteAccount } from '../lib/api.js';
+import { changePassword, deleteAccount, resendVerification } from '../lib/api.js';
 
 function PasswordForm() {
   const [error, setError] = useState(null);
@@ -137,13 +137,61 @@ function DeleteForm({ isOwner }) {
   );
 }
 
+function EmailStatus({ user }) {
+  const [state, setState] = useState({ status: 'idle', error: null });
+
+  async function resend() {
+    setState({ status: 'sending', error: null });
+    try {
+      await resendVerification();
+      setState({ status: 'sent', error: null });
+    } catch (error) {
+      setState({ status: 'idle', error });
+    }
+  }
+
+  if (user.emailVerified) {
+    return (
+      <p>
+        <span className="tag">Confirmado</span> {user.email}
+      </p>
+    );
+  }
+  return (
+    <div className="form">
+      <p>
+        <span className="tag tag--off">Sin confirmar</span> {user.email}
+      </p>
+      <p className="muted">Cuando te registraste te mandamos un link para confirmarlo. Vence a los dos días.</p>
+      {state.error && (
+        <p className="form__error" role="alert">
+          {state.error.message}.
+        </p>
+      )}
+      {state.status === 'sent' ? (
+        <p className="notice notice--ok" role="status">
+          Te mandamos otro link. Usá el último que te llegue.
+        </p>
+      ) : (
+        <p>
+          <button type="button" className="btn btn--quiet" disabled={state.status === 'sending'} onClick={resend}>
+            {state.status === 'sending' ? 'Enviando' : 'Mandarme otro link'}
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Details() {
   const { user } = useAuth();
   return (
     <>
-      <p className="muted">
-        {user.name}, {user.email}
-      </p>
+      <p className="muted">{user.name}</p>
+      <section className="block" aria-labelledby="email-titulo">
+        <h2 id="email-titulo">Email</h2>
+        <EmailStatus user={user} />
+      </section>
       <section className="block" aria-labelledby="clave-titulo">
         <h2 id="clave-titulo">Cambiar contraseña</h2>
         <PasswordForm />

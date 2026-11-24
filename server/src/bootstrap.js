@@ -39,7 +39,14 @@ export async function ensureAdmin(config) {
   const existing = await User.findOne({ email: config.admin.email });
   if (existing) return existing;
   const passwordHash = await hashPassword(config.admin.password, config.passwordCost);
-  return User.create({ name: 'Administración', email: config.admin.email, passwordHash, role: 'admin' });
+  // El email lo cargó quien opera el sitio: no hace falta verificarlo por correo.
+  return User.create({
+    name: 'Administración',
+    email: config.admin.email,
+    passwordHash,
+    role: 'admin',
+    emailVerified: true,
+  });
 }
 
 /**

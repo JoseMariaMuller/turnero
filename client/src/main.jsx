@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import App from './App.jsx';
+import App, { preloadScreen } from './App.jsx';
 import { AuthProvider } from './auth.jsx';
 import './styles.css';
 
@@ -18,7 +18,20 @@ function fontReady() {
   return Promise.race([document.fonts.load('1em Archivo').catch(() => {}), timeout]);
 }
 
-fontReady().then(() => {
+const SCREEN_WAIT_MS = 1500;
+
+/**
+ * La pantalla de la dirección actual se descarga antes de dibujar: si React la
+ * encuentra lista, la muestra de entrada en vez de pasar por el estado de carga
+ * (que retiene el contenido unos 300 ms). Con tope: en una red muy lenta se
+ * dibuja igual el encabezado y la pantalla llega después.
+ */
+function screenReady() {
+  const timeout = new Promise((resolve) => setTimeout(resolve, SCREEN_WAIT_MS));
+  return Promise.race([preloadScreen(window.location.pathname).catch(() => {}), timeout]);
+}
+
+Promise.all([fontReady(), screenReady()]).then(() => {
   createRoot(document.getElementById('root')).render(
     <StrictMode>
       <BrowserRouter>

@@ -41,12 +41,19 @@ export default defineConfig({
       PORT: String(PORT),
       LOG_LEVEL: 'warn',
       SCRYPT_LOG_N: '10',
+      // Cuenta de administración solo para los tests, contra la base en memoria.
+      ADMIN_EMAIL: 'admin@e2e.test',
+      ADMIN_PASSWORD: 'clave-admin-e2e-123',
       RATE_LIMIT_GLOBAL_MAX: '100000',
       RATE_LIMIT_LOGIN_MAX: '1000',
       RATE_LIMIT_LOGIN_ACCOUNT_MAX: '1000',
       RATE_LIMIT_REGISTER_MAX: '1000',
       RATE_LIMIT_REFRESH_MAX: '1000',
       RATE_LIMIT_BOOKING_MAX: '1000',
+      RATE_LIMIT_RECOVERY_MAX: '1000',
+      RATE_LIMIT_RECOVERY_ACCOUNT_MAX: '1000',
+      // Los mails quedan en una bandeja en memoria que los tests leen por /api/dev/mailbox.
+      MAIL_TRANSPORT: 'memory',
     },
   },
 });

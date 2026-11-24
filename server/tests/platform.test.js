@@ -7,12 +7,13 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { bootstrap, DEMO_BUSINESSES, ensureAdmin, seedDemo } from '../src/bootstrap.js';
+import { Booking } from '../src/models/Booking.js';
 import { Business } from '../src/models/Business.js';
 import { RefreshToken } from '../src/models/RefreshToken.js';
 import { User } from '../src/models/User.js';
-import { start } from '../src/server.js';
+import { HEADERS_TIMEOUT_MS, REQUEST_TIMEOUT_MS, start } from '../src/server.js';
 import { gridProblem } from '../src/services/slots.js';
-import { PASSWORD, createUser, testConfig, useDb } from './helpers.js';
+import { PASSWORD, createBusiness, createUser, slotAt, testConfig, useDb } from './helpers.js';
 
 useDb();
 
@@ -29,6 +30,65 @@ describe('administración', () => {
     expect(JSON.stringify(res.body)).not.toContain('passwordHash');
     expect((await request(app).get('/api/admin/users').set(owner.auth)).status).toBe(403);
     expect((await request(app).get('/api/admin/users')).status).toBe(401);
+    // La fecha de alta sirve para ver cuentas creadas en ráfaga.
+    expect(Date.parse(res.body.users[0].createdAt)).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it('lista los negocios con la cuenta que los administra, aunque esa cuenta ya no exista', async () => {
+    const admin = await createUser({ role: 'admin' });
+    const owner = await createUser({ role: 'owner' });
+    const business = await createBusiness(owner);
+    const orphan = await createBusiness(new mongoose.Types.ObjectId(), { active: false });
+
+    const res = await request(app).get('/api/admin/businesses').set(admin.auth);
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries(res.body.businesses.map((b) => [b.id, b]));
+    expect(byId[business.id].owner).toEqual({ id: owner.id, name: owner.user.name, email: owner.user.email });
+    expect(Date.parse(byId[business.id].createdAt)).not.toBeNaN();
+    expect(byId[orphan.id]).toMatchObject({ owner: null, active: false });
+  });
+
+  it('lista los turnos de todos los negocios con quién reservó, y filtra por estado', async () => {
+    const admin = await createUser({ role: 'admin' });
+    const owner = await createUser({ role: 'owner' });
+    const ana = await createUser();
+    const leo = await createUser();
+    const business = await createBusiness(owner);
+    const book = (who, time) =>
+      request(app).post('/api/bookings').set(who.auth).send({ businessId: business.id, startsAt: slotAt(time) });
+    const first = await book(ana, '10:00');
+    await book(leo, '11:00');
+    await request(app).delete(`/api/bookings/${first.body.booking.id}`).set(ana.auth);
+
+    const all = await request(app).get('/api/admin/bookings').set(admin.auth);
+    expect(all.status).toBe(200);
+    // Del más reciente al más viejo.
+    expect(all.body.bookings.map((b) => [b.time, b.status])).toEqual([
+      ['11:00', 'confirmed'],
+      ['10:00', 'cancelled'],
+    ]);
+    expect(all.body.bookings[0].customer).toEqual({ id: leo.id, name: leo.user.name, email: leo.user.email });
+    expect(all.body.bookings[0].business).toEqual({ id: business.id, name: business.name, slug: business.slug });
+
+    const cancelled = await request(app).get('/api/admin/bookings?status=cancelled').set(admin.auth);
+    expect(cancelled.body.bookings.map((b) => b.time)).toEqual(['10:00']);
+
+    // Si la cuenta o el negocio ya no existen, el turno se lista igual, sin esos datos.
+    await User.deleteOne({ _id: leo.id });
+    await Business.deleteOne({ _id: business.id });
+    const orphaned = await request(app).get('/api/admin/bookings?status=confirmed').set(admin.auth);
+    expect(orphaned.body.bookings[0]).toMatchObject({ customer: null, business: null, businessId: null });
+  });
+
+  it('los turnos de administración exigen ser admin y validan el filtro', async () => {
+    const admin = await createUser({ role: 'admin' });
+    const owner = await createUser({ role: 'owner' });
+    expect((await request(app).get('/api/admin/bookings').set(owner.auth)).status).toBe(403);
+    expect((await request(app).get('/api/admin/bookings')).status).toBe(401);
+    expect((await request(app).get('/api/admin/bookings?status=todos').set(admin.auth)).status).toBe(400);
+    expect((await request(app).get('/api/admin/bookings?status[$ne]=x').set(admin.auth)).status).toBe(400);
+    expect((await request(app).get('/api/admin/bookings?limit=9999').set(admin.auth)).status).toBe(400);
+    expect(await Booking.countDocuments()).toBe(0);
   });
 
   it('cambia el rol de otra cuenta y le cierra las sesiones', async () => {
@@ -66,6 +126,24 @@ describe('endurecimiento HTTP', () => {
     expect(csp).toContain("script-src 'self'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).not.toContain('unsafe-inline');
+    expect(csp).toContain("img-src 'self';");
+    expect(csp).not.toContain('data:');
+    // Fuera de producción se sirve por HTTP: forzar HTTPS rompería la app local.
+    expect(csp).not.toContain('upgrade-insecure-requests');
+  });
+
+  it('en producción la CSP fuerza HTTPS en todo lo que carga la página', async () => {
+    const prod = createApp({
+      config: testConfig({
+        NODE_ENV: 'production',
+        MONGODB_URI: 'mongodb://localhost/x',
+        PUBLIC_ORIGIN: 'https://turnero.example.com',
+        MAIL_TRANSPORT: 'none',
+        LOG_LEVEL: 'silent',
+      }),
+    });
+    const res = await request(prod).get('/api/health');
+    expect(res.headers['content-security-policy']).toContain('upgrade-insecure-requests');
   });
 
   it('agrega el origen WebSocket público a la CSP cuando se configura', async () => {
@@ -92,6 +170,15 @@ describe('endurecimiento HTTP', () => {
     const huge = await request(app).post('/api/auth/login').send({ email: 'a@b.co', password: 'x'.repeat(20_000) });
     expect(huge.status).toBe(413);
     expect(huge.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('un operador de MongoDB dentro de un filtro se trata como valor, salvo que el código lo marque como propio', async () => {
+    const user = await createUser();
+    // Aunque un objeto { $ne: null } esquivara la validación de la ruta, no funciona como operador.
+    const injected = await User.findOne({ email: { $ne: null } }).catch(() => null);
+    expect(injected).toBeNull();
+    const trusted = await User.findOne({ email: mongoose.trusted({ $ne: null }) });
+    expect(trusted.id).toBe(user.id);
   });
 
   it('responde 404 en JSON para rutas de API inexistentes', async () => {
@@ -174,6 +261,8 @@ describe('datos iniciales', () => {
 
     const login = await request(app).post('/api/auth/login').send({ email: 'jefa@test.dev', password: 'clave-de-admin-123' });
     expect(login.status).toBe(200);
+    // El email del admin lo cargó quien opera el sitio: nace verificado.
+    expect(login.body.user.emailVerified).toBe(true);
   });
 
   it('siembra la demo solo si no hay negocios, sin credenciales conocidas', async () => {
@@ -212,6 +301,21 @@ describe('arranque del servidor', () => {
     await expect(start({ config: testConfig() })).rejects.toThrow(/MONGODB_URI/);
   });
 
+  it('en producción no arranca sin PUBLIC_ORIGIN y dice por qué', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('JWT_ACCESS_SECRET', 'secreto-de-test-con-mas-de-32-caracteres-ok');
+    vi.stubEnv('MONGODB_URI', 'mongodb://127.0.0.1:1/nunca-se-conecta');
+    vi.stubEnv('PUBLIC_ORIGIN', undefined);
+    vi.stubEnv('RENDER_EXTERNAL_URL', undefined);
+    try {
+      // Falla al leer la configuración, antes de tocar la base o abrir el puerto.
+      await expect(start()).rejects.toThrow(/Falta PUBLIC_ORIGIN/);
+      expect(mongoose.connection.readyState).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('levanta, responde por HTTP y se apaga en orden', async () => {
     // start() abre y cierra su propia conexión: se usa la del archivo para no pisarla.
     const uri = `${inject('mongoUri')}${mongoose.connection.name}`;
@@ -220,6 +324,10 @@ describe('arranque del servidor', () => {
     try {
       const res = await fetch(`http://127.0.0.1:${running.port}/api/health`);
       expect(res.status).toBe(200);
+      // Topes contra conexiones lentas: las cabeceras vencen antes que el pedido entero.
+      expect(running.server.headersTimeout).toBe(HEADERS_TIMEOUT_MS);
+      expect(running.server.requestTimeout).toBe(REQUEST_TIMEOUT_MS);
+      expect(HEADERS_TIMEOUT_MS).toBeLessThan(REQUEST_TIMEOUT_MS);
     } finally {
       await running.close();
       await running.close();

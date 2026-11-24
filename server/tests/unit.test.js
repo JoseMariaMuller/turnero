@@ -157,6 +157,22 @@ describe('config', () => {
   it('en producción exige secreto y base, y endurece cookies', () => {
     expect(() => loadConfig({ NODE_ENV: 'production', MONGODB_URI: 'mongodb://x' })).toThrow(/JWT_ACCESS_SECRET/);
     expect(() => loadConfig({ NODE_ENV: 'production', JWT_ACCESS_SECRET: secret })).toThrow(/MONGODB_URI/);
+    const prod = { NODE_ENV: 'production', JWT_ACCESS_SECRET: secret, MONGODB_URI: 'mongodb://x' };
+    // Sin origen público el servidor no arranca: el mensaje dice qué variable falta y para qué sirve.
+    expect(() => loadConfig(prod)).toThrow(/Falta PUBLIC_ORIGIN.*URL pública exacta/);
+    expect(() => loadConfig({ ...prod, PUBLIC_ORIGIN: 'http://turnero.example.com' })).toThrow(/empezar con https/);
+    expect(() => loadConfig({ ...prod, PUBLIC_ORIGIN: 'no-es-una-url' })).toThrow(/Configuración inválida/);
+    // En Render alcanza con la URL que publica la plataforma; PUBLIC_ORIGIN manda si están las dos.
+    const onRender = loadConfig({ ...prod, RENDER_EXTERNAL_URL: 'https://turnero-live.onrender.com' });
+    expect(onRender.publicOrigin).toBe('https://turnero-live.onrender.com');
+    const custom = loadConfig({
+      ...prod,
+      RENDER_EXTERNAL_URL: 'https://turnero-live.onrender.com',
+      PUBLIC_ORIGIN: 'https://turnos.ejemplo.com',
+    });
+    expect(custom.publicOrigin).toBe('https://turnos.ejemplo.com');
+    // Fuera de producción sigue siendo opcional.
+    expect(loadConfig({}).publicOrigin).toBeNull();
     const config = loadConfig({
       NODE_ENV: 'production',
       JWT_ACCESS_SECRET: secret,

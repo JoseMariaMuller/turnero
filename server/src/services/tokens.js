@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { unauthorized } from '../lib/errors.js';
 import { RefreshToken } from '../models/RefreshToken.js';
 
@@ -11,7 +12,7 @@ export const hashToken = (raw) => createHash('sha256').update(raw).digest('hex')
 
 export function createTokenService(config) {
   function signAccess(user) {
-    return jwt.sign({ role: user.role }, config.accessSecret, {
+    return jwt.sign({ role: user.role, sv: user.sessionVersion ?? 0 }, config.accessSecret, {
       subject: user._id.toString(),
       expiresIn: config.accessTtlSeconds,
       issuer: ISSUER,
@@ -20,7 +21,10 @@ export function createTokenService(config) {
     });
   }
 
-  /** Devuelve { id, role } o lanza 401. Fija el algoritmo para descartar `alg: none` y confusiones. */
+  /**
+   * Devuelve { id, role, sessionVersion } o lanza 401. Fija el algoritmo para descartar
+   * `alg: none` y confusiones. Un token emitido antes de que existiera la versión vale como 0.
+   */
   function verifyAccess(token) {
     try {
       const payload = jwt.verify(token, config.accessSecret, {
@@ -28,7 +32,7 @@ export function createTokenService(config) {
         issuer: ISSUER,
         audience: AUDIENCE,
       });
-      return { id: payload.sub, role: payload.role };
+      return { id: payload.sub, role: payload.role, sessionVersion: payload.sv ?? 0 };
     } catch (err) {
       if (err.name === 'TokenExpiredError') throw unauthorized('TOKEN_EXPIRED', 'La sesión venció');
       throw unauthorized('INVALID_TOKEN', 'Sesión inválida');
@@ -57,7 +61,7 @@ export function createTokenService(config) {
     const now = new Date();
 
     const current = await RefreshToken.findOneAndUpdate(
-      { tokenHash, revokedAt: null, expiresAt: { $gt: now } },
+      { tokenHash, revokedAt: null, expiresAt: mongoose.trusted({ $gt: now }) },
       { $set: { revokedAt: now } },
     );
 
@@ -74,9 +78,14 @@ export function createTokenService(config) {
     return { userId: current.user, refreshToken: next };
   }
 
+  /** Revoca un refresh token. Devuelve el id de su cuenta, o null si no había nada vigente que revocar. */
   async function revoke(raw) {
-    if (typeof raw !== 'string' || raw.length === 0) return;
-    await RefreshToken.updateOne({ tokenHash: hashToken(raw), revokedAt: null }, { $set: { revokedAt: new Date() } });
+    if (typeof raw !== 'string' || raw.length === 0) return null;
+    const token = await RefreshToken.findOneAndUpdate(
+      { tokenHash: hashToken(raw), revokedAt: null },
+      { $set: { revokedAt: new Date() } },
+    );
+    return token?.user ?? null;
   }
 
   async function revokeAllForUser(userId) {

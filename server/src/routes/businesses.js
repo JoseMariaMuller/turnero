@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { z } from 'zod';
 import { AppError, duplicateKeyOn, forbidden, notFound } from '../lib/errors.js';
 import { isValidTimeZone } from '../lib/time.js';
@@ -118,7 +119,7 @@ export function businessRoutes({ authenticate, optionalAuth, requireRole, bookin
       const pending = await Booking.exists({
         business: business._id,
         status: 'confirmed',
-        startsAt: { $gt: new Date() },
+        startsAt: mongoose.trusted({ $gt: new Date() }),
       });
       if (pending) {
         throw new AppError(

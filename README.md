@@ -168,7 +168,8 @@ No hay interfaz gráfica de administración: las rutas `/api/admin` se usan por 
 2. **GitHub.** Subí este repositorio.
 3. **Render.** *New* → *Blueprint* → elegí el repositorio. Render lee [`render.yaml`](render.yaml), genera `JWT_ACCESS_SECRET` y te pide `MONGODB_URI`. `ADMIN_EMAIL` y `ADMIN_PASSWORD` son opcionales (la contraseña necesita entre 12 y 72 caracteres); si los cargás, la cuenta admin se crea al arrancar.
 4. **Verificá el proxy.** Entrá con la cuenta admin y pedí `GET /api/admin/diagnostics`. Si `ip` no es tu IP pública, ajustá `TRUST_PROXY` (ver "Qué no está verificado").
-5. **Para uso real**, poné `SEED_DEMO=0` antes del primer arranque o da de baja los negocios de muestra desde `/api/admin/businesses`.
+5. **`PUBLIC_ORIGIN` es obligatoria en producción.** Es la URL pública exacta del sitio, con `https` y sin barra final. Los pedidos que modifican estado y las conexiones WebSocket solo se aceptan desde ese origen, y con ella se arman los links de los emails. Si falta, el servidor no arranca y dice por qué. En Render no hace falta cargarla mientras uses la URL `.onrender.com`: el servidor toma `RENDER_EXTERNAL_URL`, que la plataforma define sola. Con dominio propio sí hay que definirla, porque esa variable sigue apuntando a `.onrender.com`.
+6. **Para uso real**, poné `SEED_DEMO=0` antes del primer arranque o da de baja los negocios de muestra desde `/api/admin/businesses`.
 
 Todas las variables están documentadas en [`.env.example`](.env.example).
 
@@ -270,7 +271,8 @@ The full endpoint table is in the [Spanish section](#api). Errors always have th
 2. **GitHub.** Push this repository.
 3. **Render.** *New* → *Blueprint* → pick the repository. Render reads [`render.yaml`](render.yaml), generates `JWT_ACCESS_SECRET` and asks for `MONGODB_URI`. `ADMIN_EMAIL` and `ADMIN_PASSWORD` are optional (the password needs 12 to 72 characters); when set, the admin account is created at startup.
 4. **Check the proxy.** Log in as admin and request `GET /api/admin/diagnostics`. If `ip` is not your public IP, adjust `TRUST_PROXY`.
-5. **For real use**, set `SEED_DEMO=0` before the first start, or deactivate the sample businesses through `/api/admin/businesses`.
+5. **`PUBLIC_ORIGIN` is required in production.** It is the exact public URL of the site, with `https` and no trailing slash. State-changing requests and WebSocket connections are only accepted from that origin, and email links are built from it. If it is missing the server refuses to start and says why. On Render you can leave it unset while you use the `.onrender.com` URL: the server falls back to `RENDER_EXTERNAL_URL`, which the platform sets. With a custom domain you must set it, because that variable keeps pointing at `.onrender.com`.
+6. **For real use**, set `SEED_DEMO=0` before the first start, or deactivate the sample businesses through `/api/admin/businesses`.
 
 Every variable is documented in [`.env.example`](.env.example).
 

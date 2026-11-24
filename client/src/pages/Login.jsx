@@ -59,6 +59,9 @@ export default function Login() {
           <p className="form__foot">
             ¿Primera vez? <Link to={`/crear-cuenta?volver=${encodeURIComponent(back)}`}>Crear cuenta</Link>
           </p>
+          <p className="form__foot">
+            <Link to="/olvide-mi-clave">Olvidé mi contraseña</Link>
+          </p>
         </form>
       </div>
       <AuthPanel />
