@@ -51,8 +51,9 @@ function Logo() {
       <path
         d="M4 0h36a4 4 0 0 1 4 4v8a5 5 0 0 0 0 10v8a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4v-8a5 5 0 0 0 0-10V4a4 4 0 0 1 4-4z"
         fill="#FFD84A"
+        className="logo__bg"
       />
-      <path d="M12 9h20v5h-7v12h-6V14h-7z" fill="#12142B" />
+      <path d="M12 9h20v5h-7v12h-6V14h-7z" fill="#12142B" className="logo__t" />
     </svg>
   );
 }
@@ -86,7 +87,8 @@ class ErrorBoundary extends Component {
   }
 }
 
-function Header() {
+/** En la portada el encabezado toma la paleta clara de esa página (home.css). */
+function Header({ light = false }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -96,7 +98,7 @@ function Header() {
   }
 
   return (
-    <header className="top">
+    <header className={`top${light ? ' top--claro' : ''}`}>
       <div className="wrap top__bar">
         <Link to="/" className="brand">
           <Logo />
@@ -130,6 +132,7 @@ export default function App() {
   const { pathname } = useLocation();
   const mainRef = useRef(null);
   const lastPath = useRef(pathname);
+  const isHome = pathname === '/';
 
   // Al cambiar de pantalla el foco va al contenido: quien navega con teclado o
   // lector de pantalla no queda parado en el menú de la pantalla anterior.
@@ -145,7 +148,7 @@ export default function App() {
       <a className="skip" href="#contenido">
         Saltar al contenido
       </a>
-      <Header />
+      <Header light={isHome} />
       <main id="contenido" ref={mainRef} tabIndex={-1} className="page-main">
         <ErrorBoundary resetKey={pathname}>
           <Suspense fallback={<div className="wrap page" aria-busy="true" />}>
@@ -158,7 +161,7 @@ export default function App() {
           </Suspense>
         </ErrorBoundary>
       </main>
-      <footer className="foot">
+      <footer className={`foot${isHome ? ' foot--claro' : ''}`}>
         <div className="wrap">Turnero Live. Turnos en tiempo real para negocios de barrio.</div>
       </footer>
     </>
