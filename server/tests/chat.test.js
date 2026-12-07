@@ -346,6 +346,36 @@ describe('configuración del asistente', () => {
   it('rechaza un modelo con caracteres raros', () => {
     expect(() => loadConfig({ GEMINI_MODEL: '../../v1/otra-cosa' })).toThrow(/GEMINI_MODEL/);
   });
+
+  it('por defecto usa la URL de Google', () => {
+    expect(loadConfig({}).ai.url).toBe(GEMINI_URL);
+  });
+
+  it('fuera de producción GEMINI_API_URL apunta a otro servidor (una Gemini falsa para pruebas)', async () => {
+    const config = testConfig({ GEMINI_API_KEY: API_KEY, GEMINI_API_URL: 'http://127.0.0.1:9999/v1/interactions' });
+    const { fetchImpl, calls } = fakeFetch();
+    const aiClient = createGeminiClient({ ...config.ai, fetchImpl, logger: silent });
+    const business = await demoBusiness();
+    await ask(createApp({ config, aiClient, logger: silent }), hello(business.slug));
+    expect(calls[0].url).toBe('http://127.0.0.1:9999/v1/interactions');
+  });
+
+  it('en producción rechaza GEMINI_API_URL: la clave solo viaja a Google', () => {
+    const prod = {
+      NODE_ENV: 'production',
+      JWT_ACCESS_SECRET: 'secreto-de-produccion-con-mas-de-32-caracteres',
+      MONGODB_URI: 'mongodb://db/turnero',
+      PUBLIC_ORIGIN: 'https://turnos.ejemplo.com',
+    };
+    expect(() => loadConfig({ ...prod, GEMINI_API_URL: 'https://otro.ejemplo.com/v1/interactions' })).toThrow(
+      /GEMINI_API_URL/,
+    );
+    expect(loadConfig(prod).ai.url).toBe(GEMINI_URL);
+  });
+
+  it('rechaza una GEMINI_API_URL que no es una URL', () => {
+    expect(() => loadConfig({ GEMINI_API_URL: 'no-es-url' })).toThrow(/GEMINI_API_URL/);
+  });
 });
 
 describe('carga del archivo .env', () => {

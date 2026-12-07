@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
+import { GEMINI_URL } from './ai/gemini.js';
 
 const flag = z
   .enum(['0', '1', 'true', 'false'])
@@ -60,6 +61,8 @@ const envSchema = z.object({
     .regex(/^[a-z0-9][a-z0-9.-]{1,63}$/, 'tiene que ser un nombre de modelo, por ejemplo gemini-3.5-flash-lite')
     .default('gemini-3.5-flash-lite'),
   GEMINI_TIMEOUT_MS: int(1000, 120000, 20000),
+  // Solo para pruebas locales y e2e: apunta el cliente a una Gemini falsa. Prohibida en producción.
+  GEMINI_API_URL: z.string().url().optional(),
 });
 
 /** `CLAVE=` sin valor (lo normal al copiar .env.example) equivale a no definirla. */
@@ -102,6 +105,10 @@ export function loadConfig(env = process.env) {
   // "console" dejaría links de recuperación en los logs y "memory" los expone por la API de desarrollo.
   if (isProd && (mailTransport === 'console' || mailTransport === 'memory')) {
     throw new Error(`Configuración inválida. MAIL_TRANSPORT=${mailTransport} es solo para desarrollo`);
+  }
+  // La clave viaja en un header: en producción solo puede ir a Google.
+  if (isProd && e.GEMINI_API_URL) {
+    throw new Error('Configuración inválida. GEMINI_API_URL es solo para pruebas locales');
   }
   if (Boolean(e.ADMIN_EMAIL) !== Boolean(e.ADMIN_PASSWORD)) {
     throw new Error('Configuración inválida. ADMIN_EMAIL y ADMIN_PASSWORD van juntos');
@@ -165,6 +172,7 @@ export function loadConfig(env = process.env) {
       apiKey: e.GEMINI_API_KEY ?? null,
       model: e.GEMINI_MODEL,
       timeoutMs: e.GEMINI_TIMEOUT_MS,
+      url: e.GEMINI_API_URL ?? GEMINI_URL,
     }),
   });
 }

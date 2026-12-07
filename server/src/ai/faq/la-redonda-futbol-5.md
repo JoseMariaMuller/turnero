@@ -1,13 +1,13 @@
 <!--
-FAQ de La Redonda Fútbol 5 (negocio de muestra: precios y dirección son de ejemplo).
+FAQ de La Redonda Fútbol 5 (negocio ficticio para la demo: precios y dirección inventados, con valores realistas).
 El horario de atención no va acá: el asistente lo toma de la agenda del negocio.
 Los comentarios como este no llegan al asistente. Máximo 6000 caracteres.
 -->
 
 ## Precios
 
-- Cancha por una hora, antes de las 18: $40.000
-- Cancha por una hora, desde las 18 y los fines de semana: $55.000
+- Cancha por una hora, antes de las 18: $60.000
+- Cancha por una hora, desde las 18 y los fines de semana: $80.000
 - El precio es por la cancha entera, no por jugador.
 
 ## La cancha
@@ -18,7 +18,7 @@ Los comentarios como este no llegan al asistente. Máximo 6000 caracteres.
 
 ## Ubicación
 
-- Dirección de muestra: Av. Juan B. Justo 9000, Floresta, CABA.
+- Dirección: Av. Juan B. Justo 8640, Floresta, CABA.
 - Hay estacionamiento gratis para 15 autos.
 
 ## Pagos

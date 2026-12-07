@@ -25,11 +25,12 @@ const timedOut = () => new AppError(504, 'AI_TIMEOUT', 'El asistente tardó dema
  *   apiKey: string,
  *   model: string,
  *   timeoutMs: number,
+ *   url?: string,
  *   logger: { info: Function, warn: Function, error: Function },
  *   fetchImpl?: typeof fetch,
  * }} options
  */
-export function createGeminiClient({ apiKey, model, timeoutMs, logger, fetchImpl = fetch }) {
+export function createGeminiClient({ apiKey, model, timeoutMs, url = GEMINI_URL, logger, fetchImpl = fetch }) {
   // Algunos errores de fetch citan el valor del header ("... is an invalid header value"): nunca al log.
   const redact = (text) => String(text).replaceAll(apiKey, '[clave oculta]');
 
@@ -37,7 +38,7 @@ export function createGeminiClient({ apiKey, model, timeoutMs, logger, fetchImpl
 
   async function send(payload) {
     try {
-      return await fetchImpl(GEMINI_URL, {
+      return await fetchImpl(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(payload),
