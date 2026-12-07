@@ -29,7 +29,14 @@ const chatBody = z.strictObject({
  * y recibe la próxima respuesta del asistente del negocio. Si el asistente
  * preparó un turno, viene `proposal`: el cliente lo confirma con POST /api/bookings.
  */
-export function chatRoutes({ assistant }) {
+/**
+ * @param {{
+ *   assistant: { reply: Function } | null,
+ *   limiter: Function,
+ *   budget: { take: () => Promise<boolean> },
+ * }} deps
+ */
+export function chatRoutes({ assistant, limiter, budget }) {
   const router = Router();
 
   // Antes de validar y de tocar la base: sin clave no hay nada que hacer.
@@ -43,11 +50,19 @@ export function chatRoutes({ assistant }) {
     res.json({ enabled: Boolean(assistant) });
   });
 
-  router.post('/', requireAssistant, validate({ body: chatBody }), async (req, res) => {
+  router.post('/', requireAssistant, limiter, validate({ body: chatBody }), async (req, res) => {
     const { businessSlug, messages } = req.valid.body;
     // Se busca antes de llamar al modelo: un negocio inexistente no gasta cuota.
     const business = await Business.findOne({ slug: businessSlug, active: true }).lean();
     if (!business) throw notFound('Ese negocio no existe');
+    // Recién acá se gasta cupo del día: los pedidos inválidos no cuentan.
+    if (!(await budget.take())) {
+      throw new AppError(
+        429,
+        'AI_DAILY_LIMIT',
+        'El asistente llegó al límite de consultas de hoy. Podés reservar eligiendo día y horario en la agenda',
+      );
+    }
 
     const { text, proposal } = await assistant.reply({ business, messages });
     res.json({ reply: { role: 'model', text }, ...(proposal ? { proposal } : {}) });

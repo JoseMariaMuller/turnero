@@ -35,6 +35,8 @@ const envSchema = z.object({
   RATE_LIMIT_REGISTER_MAX: int(1, 100000, 10),
   RATE_LIMIT_REFRESH_MAX: int(1, 100000, 120),
   RATE_LIMIT_BOOKING_MAX: int(1, 100000, 20),
+  // Mensajes al asistente por IP cada hora: una charla de turnos usa unos pocos.
+  RATE_LIMIT_CHAT_MAX: int(1, 100000, 30),
   // Emails: sin nada configurado, en desarrollo se escriben en el log y en producción no se envían.
   MAIL_TRANSPORT: z.enum(['console', 'memory', 'smtp', 'none']).optional(),
   MAIL_FROM: z.string().min(3).max(200).default('Turnero Live <no-responder@turnero.invalid>'),
@@ -63,6 +65,8 @@ const envSchema = z.object({
   GEMINI_TIMEOUT_MS: int(1000, 120000, 20000),
   // Solo para pruebas locales y e2e: apunta el cliente a una Gemini falsa. Prohibida en producción.
   GEMINI_API_URL: z.string().url().optional(),
+  // Mensajes al asistente por día (UTC) en todo el sitio. Cada mensaje usa de 1 a 4 pedidos a Gemini.
+  CHAT_DAILY_MAX: int(1, 1000000, 250),
 });
 
 /** `CLAVE=` sin valor (lo normal al copiar .env.example) equivale a no definirla. */
@@ -159,6 +163,7 @@ export function loadConfig(env = process.env) {
       register: e.RATE_LIMIT_REGISTER_MAX,
       refresh: e.RATE_LIMIT_REFRESH_MAX,
       booking: e.RATE_LIMIT_BOOKING_MAX,
+      chat: e.RATE_LIMIT_CHAT_MAX,
       recovery: e.RATE_LIMIT_RECOVERY_MAX,
       recoveryAccount: e.RATE_LIMIT_RECOVERY_ACCOUNT_MAX,
     }),
@@ -173,6 +178,7 @@ export function loadConfig(env = process.env) {
       model: e.GEMINI_MODEL,
       timeoutMs: e.GEMINI_TIMEOUT_MS,
       url: e.GEMINI_API_URL ?? GEMINI_URL,
+      dailyMax: e.CHAT_DAILY_MAX,
     }),
   });
 }

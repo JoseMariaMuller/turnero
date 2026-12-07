@@ -82,6 +82,12 @@ export function createLimiters(config) {
       message: 'Ya te mandamos varios emails. Revisá tu casilla o esperá una hora para pedir otro',
       keyGenerator: (req) => `user:${req.user.id}`,
     }),
+    // Mensajes al asistente: cada uno gasta cuota de Gemini. Por IP, porque el chat no pide cuenta.
+    chat: limiter({
+      windowMs: 60 * MINUTE,
+      limit: config.rateLimit.chat,
+      message: 'Mandaste muchos mensajes seguidos. Esperá un rato y probá de nuevo',
+    }),
     // Va después de authenticate: limita por cuenta, no por IP compartida.
     booking: limiter({
       windowMs: MINUTE,

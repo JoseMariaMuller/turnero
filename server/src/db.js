@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { ChatUsage } from './models/ChatUsage.js';
 import { Booking } from './models/Booking.js';
 import { Business } from './models/Business.js';
 import { EmailToken } from './models/EmailToken.js';
@@ -22,7 +23,7 @@ export async function connectDb(uri, options = {}) {
  * depende del índice único: sin él el servidor no debe arrancar.
  */
 export async function ensureIndexes() {
-  await Promise.all([User, Business, Booking, RefreshToken, EmailToken].map((model) => model.createIndexes()));
+  await Promise.all([User, Business, Booking, RefreshToken, EmailToken, ChatUsage].map((model) => model.createIndexes()));
 }
 
 export async function disconnectDb() {

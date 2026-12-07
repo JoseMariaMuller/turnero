@@ -130,7 +130,8 @@ export default function Assistant({ slug, user, lifted = false, onBooked }) {
         addMessage(current, { role: 'model', text: data.reply.text, ...(proposal ? { proposal } : {}) }),
       );
     } catch (err) {
-      setError(err.message);
+      // Reintentar solo sirve ante fallas pasajeras (sin red, Gemini caída o lenta), no ante un límite.
+      setError({ text: err.message, retryable: err.status === 0 || err.status >= 500 });
     } finally {
       setSending(false);
     }
@@ -171,7 +172,7 @@ export default function Assistant({ slug, user, lifted = false, onBooked }) {
     }
   }
 
-  const lastIsUser = messages.at(-1)?.role === 'user';
+  const canRetry = Boolean(error?.retryable) && messages.at(-1)?.role === 'user';
 
   return (
     <div className={`assistant${lifted ? ' assistant--lifted' : ''}`}>
@@ -206,8 +207,8 @@ export default function Assistant({ slug, user, lifted = false, onBooked }) {
           )}
           {error && (
             <div className="assistant__error" role="alert">
-              <p>{error}.</p>
-              {lastIsUser && (
+              <p>{error.text}.</p>
+              {canRetry && (
                 <button type="button" className="btn btn--quiet" onClick={() => request(messages)} disabled={sending}>
                   Reintentar
                 </button>

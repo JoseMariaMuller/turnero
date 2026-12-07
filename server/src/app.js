@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
 import { createAssistant } from './ai/assistant.js';
+import { createDailyBudget } from './ai/budget.js';
 import { createFaqStore } from './ai/faq.js';
 import { createGeminiClient } from './ai/gemini.js';
 import { createTools } from './ai/tools.js';
@@ -107,7 +108,12 @@ export function createApp({
   api.use(originGuard(config));
   // El chat reenvía el historial completo: el peor caso válido (20 mensajes de 1000 caracteres
   // de hasta 3 bytes) ronda los 60 kB. Va antes del parser general, que corta en 10 kB.
-  api.use('/chat', express.json({ limit: CHAT_BODY_LIMIT }), chatRoutes({ assistant }));
+  const chatBudget = createDailyBudget({ limit: config.ai.dailyMax, clock });
+  api.use(
+    '/chat',
+    express.json({ limit: CHAT_BODY_LIMIT }),
+    chatRoutes({ assistant, limiter: limiters.chat, budget: chatBudget }),
+  );
   api.use(express.json({ limit: '10kb' }));
   api.use(cookieParser());
   api.use(

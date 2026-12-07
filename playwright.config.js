@@ -65,6 +65,8 @@ export default defineConfig({
         // El asistente habla con la Gemini falsa de arriba.
         GEMINI_API_KEY: 'clave-falsa-e2e',
         GEMINI_API_URL: `http://127.0.0.1:${FAKE_GEMINI_PORT}/v1/interactions`,
+        RATE_LIMIT_CHAT_MAX: '1000',
+        CHAT_DAILY_MAX: '100000',
       },
     },
   ],
