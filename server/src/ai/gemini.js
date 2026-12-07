@@ -69,14 +69,15 @@ export function createGeminiClient({ apiKey, model, timeoutMs, logger, fetchImpl
   /**
    * Crea una interacción y devuelve la respuesta cruda de la API ({ status, steps, usage }).
    *
-   * @param {{ systemInstruction: string, input: object[] }} request
+   * @param {{ systemInstruction: string, input: object[], tools?: object[] }} request
    */
-  async function createInteraction({ systemInstruction, input }) {
+  async function createInteraction({ systemInstruction, input, tools = [] }) {
     const started = Date.now();
     const res = await send({
       model,
       system_instruction: systemInstruction,
       input,
+      ...(tools.length > 0 ? { tools } : {}),
       store: false,
       generation_config: { max_output_tokens: MAX_OUTPUT_TOKENS },
     });

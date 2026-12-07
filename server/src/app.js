@@ -5,6 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { createAssistant } from './ai/assistant.js';
 import { createGeminiClient } from './ai/gemini.js';
+import { createTools } from './ai/tools.js';
 import { dbIsReady } from './db.js';
 import { createBackground } from './lib/background.js';
 import { createLogger, requestLogger } from './lib/logger.js';
@@ -47,7 +48,9 @@ export function createApp({
   const accountService = createAccountService({ config, tokens, hub, clock });
   const recoveryService = createRecoveryService({ config, tokens, mailer, clock });
   const background = createBackground(logger);
-  const assistant = aiClient ? createAssistant({ client: aiClient, clock }) : null;
+  const assistant = aiClient
+    ? createAssistant({ client: aiClient, tools: createTools({ bookingService }), clock })
+    : null;
   // Los tests esperan acá a que terminen los envíos que siguen después de responder.
   app.locals.background = background;
   app.locals.mailer = mailer;

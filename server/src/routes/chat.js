@@ -26,7 +26,8 @@ const chatBody = z.strictObject({
 
 /**
  * POST /api/chat: el cliente manda el historial (sin estado en el servidor)
- * y recibe la próxima respuesta del asistente del negocio.
+ * y recibe la próxima respuesta del asistente del negocio. Si el asistente
+ * preparó un turno, viene `proposal`: el cliente lo confirma con POST /api/bookings.
  */
 export function chatRoutes({ assistant }) {
   const router = Router();
@@ -43,8 +44,8 @@ export function chatRoutes({ assistant }) {
     const business = await Business.findOne({ slug: businessSlug, active: true }).lean();
     if (!business) throw notFound('Ese negocio no existe');
 
-    const text = await assistant.reply({ business, messages });
-    res.json({ reply: { role: 'model', text } });
+    const { text, proposal } = await assistant.reply({ business, messages });
+    res.json({ reply: { role: 'model', text }, ...(proposal ? { proposal } : {}) });
   });
 
   return router;
