@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
 import { createAssistant } from './ai/assistant.js';
+import { createFaqStore } from './ai/faq.js';
 import { createGeminiClient } from './ai/gemini.js';
 import { createTools } from './ai/tools.js';
 import { dbIsReady } from './db.js';
@@ -37,6 +38,8 @@ export function createApp({
   mailer = createMailer({ config, logger }),
   // Sin GEMINI_API_KEY no hay cliente y /api/chat responde 503. Los tests inyectan uno con fetch falso.
   aiClient = config.ai.apiKey ? createGeminiClient({ ...config.ai, logger }) : null,
+  // Preguntas frecuentes de server/src/ai/faq. Los tests inyectan una carpeta temporal.
+  faq = createFaqStore({ logger }),
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -49,7 +52,7 @@ export function createApp({
   const recoveryService = createRecoveryService({ config, tokens, mailer, clock });
   const background = createBackground(logger);
   const assistant = aiClient
-    ? createAssistant({ client: aiClient, tools: createTools({ bookingService }), clock })
+    ? createAssistant({ client: aiClient, tools: createTools({ bookingService }), faq, clock })
     : null;
   // Los tests esperan acá a que terminen los envíos que siguen después de responder.
   app.locals.background = background;
