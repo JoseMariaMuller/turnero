@@ -1,5 +1,5 @@
 # Blueprint de Render: un único servicio web gratuito sirve la API, el WebSocket y el frontend.
-# Render pide MONGODB_URI al crear el servicio (sync: false) y genera el secreto JWT.
+# Render pide MONGODB_URI y GEMINI_API_KEY al crear el servicio (sync: false) y genera el secreto JWT.
 services:
   - type: web
     name: turnero-live
@@ -24,3 +24,9 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      # Asistente con IA. Clave gratis en https://aistudio.google.com/apikey. Vacía, el chat queda apagado.
+      - key: GEMINI_API_KEY
+        sync: false
+      # Mensajes al asistente por día en todo el sitio: cuida la cuota gratis de Gemini.
+      - key: CHAT_DAILY_MAX
+        value: "250"

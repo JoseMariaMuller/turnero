@@ -17,6 +17,7 @@
     "build": "npm run build -w client",
     "start": "node server/src/server.js",
     "demo": "npm run build && node server/scripts/memory-server.js",
+    "demo:ia-falsa": "npm run build && node scripts/demo-ia-falsa.mjs",
     "test": "npm test -w server && npm test -w client",
     "test:coverage": "npm run test:coverage -w server",
     "e2e": "playwright test",

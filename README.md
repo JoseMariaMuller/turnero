@@ -2,7 +2,7 @@
 
 **Español** · [English](#english)
 
-Reservas de turnos en tiempo real para negocios chicos: barberías, consultorios, canchas. Si dos personas reservan el mismo horario a la vez, gana exactamente una y la otra ve el cambio al instante, sin recargar.
+Reservas de turnos en tiempo real para negocios chicos: barberías, consultorios, canchas. Si dos personas reservan el mismo horario a la vez, gana exactamente una y la otra ve el cambio al instante, sin recargar. Cada negocio tiene además un asistente con IA que responde dudas y deja turnos listos para confirmar.
 
 ![Portada en escritorio](docs/screenshots/after/desktop-1-portada.png)
 
@@ -23,6 +23,7 @@ npm run demo        # compila el frontend y levanta todo en http://localhost:300
 
 | Comando | Qué hace |
 | --- | --- |
+| `npm run demo:ia-falsa` | Como `npm run demo`, con el asistente prendido contra una Gemini falsa (sin clave) |
 | `npm run dev` | API en :3000 (reinicia al guardar) y Vite en :5173 |
 | `npm test` | Tests del servidor y del cliente |
 | `npm run test:coverage` | Tests del servidor con cobertura (falla por debajo de 85 %) |
@@ -32,6 +33,24 @@ npm run demo        # compila el frontend y levanta todo en http://localhost:300
 | `npm run lighthouse` | Lighthouse en celular y escritorio (falla por debajo de 95) |
 | `npm run lint` | ESLint |
 | `npm start` | Servidor de producción (necesita `MONGODB_URI` y `JWT_ACCESS_SECRET`) |
+
+## Asistente con IA
+
+Cada negocio tiene un chat que responde precios, horarios y ubicación, consulta los horarios libres y deja un turno listo para confirmar. Usa Gemini por la Interactions API, desde el servidor: la clave nunca llega al navegador.
+
+![Asistente con un turno para confirmar](docs/screenshots/flow/04-asistente.png)
+
+**Probarlo con Gemini de verdad.** Sacá una clave gratis en [aistudio.google.com/apikey](https://aistudio.google.com/apikey), copiá `.env.example` como `.env` en la raíz, completá `GEMINI_API_KEY=` y corré `npm run demo`.
+
+**Probarlo sin clave.** `npm run demo:ia-falsa` levanta la demo con una Gemini falsa y determinista ([`server/scripts/fake-gemini.js`](server/scripts/fake-gemini.js)) que entiende "¿cuánto sale?", "¿dónde quedan?" y "quiero un turno". Es la misma que usan los tests e2e.
+
+Cómo funciona:
+
+- **El modelo propone y la persona confirma.** El asistente tiene dos herramientas: `verDisponibilidad` lee los horarios libres y `crearTurno` arma una propuesta sin escribir nada en la base. El chat la muestra como una tarjeta "Confirmar turno", que reserva por el mismo `POST /api/bookings` que la agenda, con sesión, límite y reserva atómica. Un modelo engañado por un mensaje puede, como mucho, proponer un turno que la persona no confirma.
+- **FAQ por negocio.** Precios, ubicación y formas de pago salen de [`server/src/ai/faq/<slug>.md`](server/src/ai/faq), con [`_general.md`](server/src/ai/faq/_general.md) de respaldo. El horario sale siempre de la base. La FAQ entra al prompt delimitada y marcada como información, no como instrucciones, y se lee en cada pedido: editarla no necesita reiniciar.
+- **Límites.** `RATE_LIMIT_CHAT_MAX` mensajes por IP cada hora (30) y `CHAT_DAILY_MAX` por día en todo el sitio (250), para no agotar la cuota gratis. El tope diario se cuenta en MongoDB: en Render gratis el servidor se apaga al rato sin visitas y un contador en memoria volvería a cero.
+- **Sin estado en Google.** Con `store: false` Google no guarda la conversación; el historial lo manda el navegador en cada mensaje (hasta 20) y vive en `sessionStorage`.
+- **Sin clave, sin chat.** Si falta `GEMINI_API_KEY`, el botón no aparece y el resto de la app funciona igual.
 
 ## Arquitectura
 
@@ -123,6 +142,10 @@ El test que lo demuestra está en [`server/tests/concurrency.test.js`](server/te
 | Límite de login por cuenta además del límite por IP | Frena a quien prueba contraseñas de una cuenta desde muchas IP | Alguien puede bloquear por 15 minutos el login de una cuenta ajena |
 | Cambiar la contraseña o borrar la cuenta exige la contraseña actual | Un access token robado no alcanza para tomar ni destruir la cuenta | Un paso más para quien usa la app |
 | El mensaje de registro confirma si un email ya existe | Es más útil para quien se registra | Permite enumerar cuentas, mitigado por el límite de registros por IP |
+| El asistente propone turnos y no los reserva | La reserva queda en la persona y en la API de siempre: un prompt malicioso no puede reservar ni cancelar nada | Un clic más para confirmar |
+| Interactions API con `fetch`, sin SDK | Una dependencia menos; el cliente son 100 líneas con timeout y errores propios | Si Google cambia el formato hay que tocar el cliente a mano |
+| Tope diario del chat en MongoDB, no en memoria | Sobrevive a los reinicios de Render y a varias instancias | Una escritura por mensaje |
+| FAQ en archivos Markdown del repo | Se versiona con el código y no necesita pantalla de edición | Cambiarla requiere un deploy |
 
 ### Dirección visual
 
@@ -156,6 +179,8 @@ Todas las respuestas de error tienen la forma `{ "error": { "code", "message", "
 | `GET /api/admin/businesses` | admin | Todos los negocios |
 | `PATCH /api/admin/businesses/:id` | admin | Da de baja o reactiva (`{ active }`) |
 | `GET /api/admin/diagnostics` | admin | IP vista por el servidor y estado del canal en vivo |
+| `GET /api/chat` | público | `{ enabled }`: si el asistente está configurado |
+| `POST /api/chat` | público | `{ businessSlug, messages }` → `{ reply, proposal? }`. Límite por IP y tope diario |
 | `GET /api/health` | público | Estado del servicio y la base |
 
 WebSocket en `/ws`: el cliente envía `{"type":"subscribe","businessId":"..."}` y recibe `slot.booked` y `slot.released` con `{ businessId, startsAt, day, time }`.
@@ -170,6 +195,7 @@ No hay interfaz gráfica de administración: las rutas `/api/admin` se usan por 
 4. **Verificá el proxy.** Entrá con la cuenta admin y pedí `GET /api/admin/diagnostics`. Si `ip` no es tu IP pública, ajustá `TRUST_PROXY` (ver "Qué no está verificado").
 5. **`PUBLIC_ORIGIN` es obligatoria en producción.** Es la URL pública exacta del sitio, con `https` y sin barra final. Los pedidos que modifican estado y las conexiones WebSocket solo se aceptan desde ese origen, y con ella se arman los links de los emails. Si falta, el servidor no arranca y dice por qué. En Render no hace falta cargarla mientras uses la URL `.onrender.com`: el servidor toma `RENDER_EXTERNAL_URL`, que la plataforma define sola. Con dominio propio sí hay que definirla, porque esa variable sigue apuntando a `.onrender.com`.
 6. **Para uso real**, poné `SEED_DEMO=0` antes del primer arranque o da de baja los negocios de muestra desde `/api/admin/businesses`.
+7. **Asistente.** Render pide `GEMINI_API_KEY` al crear el Blueprint; si el servicio ya existía, cargala en *Environment* y guardá (Render redeploya solo). Sin clave el chat queda oculto. Para comprobarlo, `GET /api/chat` tiene que responder `{"enabled":true}`.
 
 Todas las variables están documentadas en [`.env.example`](.env.example).
 
@@ -177,13 +203,13 @@ Todas las variables están documentadas en [`.env.example`](.env.example).
 
 | Qué | Resultado | Cómo reproducirlo |
 | --- | --- | --- |
-| Tests del servidor | 166 de 166 | `npm test -w server` |
-| Cobertura del servidor | 99,2 % líneas, 96,8 % ramas, 100 % funciones | `npm run test:coverage` |
-| Tests del cliente | 27 de 27 (lógica: reducer, sesión, fechas) | `npm test -w client` |
-| End-to-end (Chromium) | 14 de 14 | `npm run e2e` |
-| Lighthouse celular | performance 98 a 100, accesibilidad 100 | `npm run lighthouse` |
+| Tests del servidor | 301 de 301 | `npm test -w server` |
+| Cobertura del servidor | 99,2 % líneas, 95,8 % ramas, 100 % funciones | `npm run test:coverage` |
+| Tests del cliente | 43 de 43 (lógica: reducer, sesión, fechas, chat) | `npm test -w client` |
+| End-to-end (Chromium) | 35 de 35, con el chat contra la Gemini falsa | `npm run e2e` |
+| Lighthouse celular | performance 98 a 100, accesibilidad 100, con el asistente prendido | `npm run lighthouse` |
 | Lighthouse escritorio | performance 100, accesibilidad 100 | `npm run lighthouse` |
-| Salto de diseño (CLS) | 0 en las seis mediciones | `npm run lighthouse` |
+| Salto de diseño (CLS) | 0 en las ocho mediciones | `npm run lighthouse` |
 | axe (WCAG A y AA) | 0 violaciones en 10 estados de pantalla | `npm run e2e` |
 | Vulnerabilidades en dependencias de producción | 0 | `npm audit --omit=dev` |
 
@@ -201,7 +227,7 @@ MIT. La tipografía Archivo se distribuye bajo SIL Open Font License ([`client/s
 
 [Español](#turnero-live) · **English**
 
-Real-time appointment booking for small businesses: barbershops, clinics, five-a-side pitches. When two people book the same slot at once, exactly one wins and the other sees the change instantly, without reloading. The interface is in Argentine Spanish.
+Real-time appointment booking for small businesses: barbershops, clinics, five-a-side pitches. When two people book the same slot at once, exactly one wins and the other sees the change instantly, without reloading. Each business also has an AI assistant that answers questions and prepares bookings for the user to confirm. The interface is in Argentine Spanish.
 
 ## Try it in a minute
 
@@ -216,6 +242,7 @@ npm run demo        # builds the frontend and serves everything at http://localh
 
 | Command | What it does |
 | --- | --- |
+| `npm run demo:ia-falsa` | Like `npm run demo`, with the assistant on against a fake Gemini (no key needed) |
 | `npm run dev` | API on :3000 (restarts on save) and Vite on :5173 |
 | `npm test` | Server and client tests |
 | `npm run test:coverage` | Server tests with coverage (fails below 85%) |
@@ -225,6 +252,19 @@ npm run demo        # builds the frontend and serves everything at http://localh
 | `npm run lighthouse` | Lighthouse on mobile and desktop (fails below 95) |
 | `npm run lint` | ESLint |
 | `npm start` | Production server (needs `MONGODB_URI` and `JWT_ACCESS_SECRET`) |
+
+## AI assistant
+
+Each business has a chat that answers prices, hours and location, checks free slots, and prepares a booking for the user to confirm. It calls Gemini through the Interactions API from the server, so the key never reaches the browser.
+
+**Try it with real Gemini.** Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), copy `.env.example` to `.env` at the repo root, fill in `GEMINI_API_KEY=` and run `npm run demo`.
+
+**Try it without a key.** `npm run demo:ia-falsa` runs the demo against a deterministic fake Gemini ([`server/scripts/fake-gemini.js`](server/scripts/fake-gemini.js)) that understands "¿cuánto sale?", "¿dónde quedan?" and "quiero un turno". The e2e tests use the same fake.
+
+- **The model proposes, the person confirms.** Two tools: `verDisponibilidad` reads free slots and `crearTurno` builds a proposal without writing to the database. The chat shows it as a "Confirmar turno" card that books through the same `POST /api/bookings` as the schedule, with session, rate limit and atomic booking. A model tricked by a message can at most propose a slot the person never confirms.
+- **Per-business FAQ** in [`server/src/ai/faq/<slug>.md`](server/src/ai/faq), with `_general.md` as a fallback. Opening hours always come from the database. The FAQ enters the prompt delimited and labelled as information, not instructions.
+- **Limits.** `RATE_LIMIT_CHAT_MAX` messages per IP per hour (30) and `CHAT_DAILY_MAX` per day site-wide (250). The daily cap is counted in MongoDB so it survives Render's free-tier restarts.
+- **No state at Google** (`store: false`): the browser sends the history (up to 20 messages) and keeps it in `sessionStorage`. Without `GEMINI_API_KEY` the chat button is hidden and the rest of the app works the same.
 
 ## Architecture
 
@@ -258,6 +298,10 @@ The proof is [`server/tests/concurrency.test.js`](server/tests/concurrency.test.
 | Per-account login limit on top of the per-IP limit | Stops password guessing against one account from many IPs | Someone can block another account's login for 15 minutes |
 | Changing the password or deleting the account requires the current password | A stolen access token is not enough to take over or destroy the account | One more step for the user |
 | Registration reveals whether an email is taken | More helpful to the person signing up | Allows account enumeration, mitigated by the per-IP registration limit |
+| The assistant proposes bookings and never makes them | Booking stays with the person and the existing API: a malicious prompt cannot book or cancel anything | One extra click to confirm |
+| Interactions API over `fetch`, no SDK | One dependency less; the client is 100 lines with its own timeout and errors | A format change at Google means editing the client by hand |
+| Daily chat cap in MongoDB, not in memory | Survives Render restarts and multiple instances | One write per message |
+| FAQ as Markdown files in the repo | Versioned with the code, no editing screen needed | Changing it needs a deploy |
 
 **Visual direction.** "Counter ticket book": the paper number tickets of neighbourhood shops. A painted-sign blue, white paper with punched notches, and narrow heavy numerals. One typeface, Archivo, by the Argentine foundry Omnibus-Type, used at both ends of its width axis: expanded for headlines, condensed for times. Slots are literally tickets; a taken slot is the stub left after tearing one off. The hero scene tells the product promise in ten seconds.
 
@@ -273,6 +317,7 @@ The full endpoint table is in the [Spanish section](#api). Errors always have th
 4. **Check the proxy.** Log in as admin and request `GET /api/admin/diagnostics`. If `ip` is not your public IP, adjust `TRUST_PROXY`.
 5. **`PUBLIC_ORIGIN` is required in production.** It is the exact public URL of the site, with `https` and no trailing slash. State-changing requests and WebSocket connections are only accepted from that origin, and email links are built from it. If it is missing the server refuses to start and says why. On Render you can leave it unset while you use the `.onrender.com` URL: the server falls back to `RENDER_EXTERNAL_URL`, which the platform sets. With a custom domain you must set it, because that variable keeps pointing at `.onrender.com`.
 6. **For real use**, set `SEED_DEMO=0` before the first start, or deactivate the sample businesses through `/api/admin/businesses`.
+7. **Assistant.** Render asks for `GEMINI_API_KEY` when creating the Blueprint; if the service already exists, add it under *Environment* and save (Render redeploys). Without a key the chat stays hidden. `GET /api/chat` should answer `{"enabled":true}`.
 
 Every variable is documented in [`.env.example`](.env.example).
 
@@ -280,13 +325,13 @@ Every variable is documented in [`.env.example`](.env.example).
 
 | What | Result | How to reproduce |
 | --- | --- | --- |
-| Server tests | 166 of 166 | `npm test -w server` |
-| Server coverage | 99.2% lines, 96.8% branches, 100% functions | `npm run test:coverage` |
-| Client tests | 27 of 27 (logic: reducer, session, dates) | `npm test -w client` |
-| End-to-end (Chromium) | 14 of 14 | `npm run e2e` |
-| Lighthouse mobile | performance 98 to 100, accessibility 100 | `npm run lighthouse` |
+| Server tests | 301 of 301 | `npm test -w server` |
+| Server coverage | 99.2% lines, 95.8% branches, 100% functions | `npm run test:coverage` |
+| Client tests | 43 of 43 (logic: reducer, session, dates, chat) | `npm test -w client` |
+| End-to-end (Chromium) | 35 of 35, chat included against the fake Gemini | `npm run e2e` |
+| Lighthouse mobile | performance 98 to 100, accessibility 100, with the assistant on | `npm run lighthouse` |
 | Lighthouse desktop | performance 100, accessibility 100 | `npm run lighthouse` |
-| Layout shift (CLS) | 0 in all six measurements | `npm run lighthouse` |
+| Layout shift (CLS) | 0 in all eight measurements | `npm run lighthouse` |
 | axe (WCAG A and AA) | 0 violations across 10 screen states | `npm run e2e` |
 | Vulnerabilities in production dependencies | 0 | `npm audit --omit=dev` |
 
