@@ -12,7 +12,7 @@ Reservas de turnos en tiempo real para negocios chicos: barberías, consultorios
 
 ## Probarlo en un minuto
 
-Hace falta Node 20.11 o superior. No hace falta instalar MongoDB.
+Hace falta Node 20.12 o superior. No hace falta instalar MongoDB.
 
 ```bash
 npm install
@@ -205,7 +205,7 @@ Real-time appointment booking for small businesses: barbershops, clinics, five-a
 
 ## Try it in a minute
 
-Requires Node 20.11 or later. You do not need MongoDB installed.
+Requires Node 20.12 or later. You do not need MongoDB installed.
 
 ```bash
 npm install

@@ -3,6 +3,8 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
+import { createAssistant } from './ai/assistant.js';
+import { createGeminiClient } from './ai/gemini.js';
 import { dbIsReady } from './db.js';
 import { createBackground } from './lib/background.js';
 import { createLogger, requestLogger } from './lib/logger.js';
@@ -14,6 +16,7 @@ import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { bookingRoutes } from './routes/bookings.js';
 import { businessRoutes } from './routes/businesses.js';
+import { CHAT_BODY_LIMIT, chatRoutes } from './routes/chat.js';
 import { devRoutes } from './routes/dev.js';
 import { createAccountService } from './services/account.js';
 import { createAuthService } from './services/auth.js';
@@ -31,6 +34,8 @@ export function createApp({
   logger = createLogger(config.logLevel),
   clock,
   mailer = createMailer({ config, logger }),
+  // Sin GEMINI_API_KEY no hay cliente y /api/chat responde 503. Los tests inyectan uno con fetch falso.
+  aiClient = config.ai.apiKey ? createGeminiClient({ ...config.ai, logger }) : null,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -42,6 +47,7 @@ export function createApp({
   const accountService = createAccountService({ config, tokens, hub, clock });
   const recoveryService = createRecoveryService({ config, tokens, mailer, clock });
   const background = createBackground(logger);
+  const assistant = aiClient ? createAssistant({ client: aiClient, clock }) : null;
   // Los tests esperan acá a que terminen los envíos que siguen después de responder.
   app.locals.background = background;
   app.locals.mailer = mailer;
@@ -93,6 +99,9 @@ export function createApp({
   });
   api.use(limiters.global);
   api.use(originGuard(config));
+  // El chat reenvía el historial completo: el peor caso válido (20 mensajes de 1000 caracteres
+  // de hasta 3 bytes) ronda los 60 kB. Va antes del parser general, que corta en 10 kB.
+  api.use('/chat', express.json({ limit: CHAT_BODY_LIMIT }), chatRoutes({ assistant }));
   api.use(express.json({ limit: '10kb' }));
   api.use(cookieParser());
   api.use(

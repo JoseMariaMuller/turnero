@@ -4,13 +4,14 @@ import { createApp } from './app.js';
 import { bootstrap } from './bootstrap.js';
 import { loadConfig } from './config.js';
 import { connectDb, disconnectDb, ensureIndexes } from './db.js';
+import { loadEnvFile, ROOT_ENV_FILE } from './lib/env.js';
 import { createLogger } from './lib/logger.js';
 import { createHub } from './realtime/hub.js';
 
 /*
  * Topes contra conexiones lentas a propósito (slowloris): cuánto puede tardar un
  * cliente en mandar las cabeceras y el pedido entero. Los cuerpos pesan a lo sumo
- * 10 kB, así que 30 s sobran hasta en una red mala. No afectan a los WebSockets:
+ * 10 kB (64 kB el chat), así que 30 s sobran hasta en una red mala. No afectan a los WebSockets:
  * una vez hecho el upgrade, la conexión deja de ser un pedido HTTP.
  */
 export const HEADERS_TIMEOUT_MS = 15_000;
@@ -57,6 +58,8 @@ export async function start({ config = loadConfig(), logger = createLogger(confi
 
 /* v8 ignore start -- punto de entrada del proceso, se ejercita en e2e y en producción */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // Solo al arrancar el proceso: los tests arman su configuración a mano y no leen el .env.
+  loadEnvFile(ROOT_ENV_FILE);
   start()
     .then(({ close }) => {
       for (const signal of ['SIGTERM', 'SIGINT']) {

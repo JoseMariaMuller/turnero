@@ -49,14 +49,28 @@ const envSchema = z.object({
   RATE_LIMIT_RECOVERY_ACCOUNT_MAX: int(1, 100000, 3),
   WS_MAX_CONNECTIONS: int(1, 100000, 500),
   WS_MAX_PER_IP: int(1, 100000, 20),
+  // Asistente con IA: sin clave queda apagado y el resto de la app funciona igual.
+  // Solo caracteres visibles: un espacio o salto de línea de más (clave mal pegada) falla al arrancar.
+  GEMINI_API_KEY: z
+    .string()
+    .regex(/^[\x21-\x7e]+$/, 'tiene espacios o caracteres inválidos: revisá que esté bien copiada')
+    .optional(),
+  GEMINI_MODEL: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]{1,63}$/, 'tiene que ser un nombre de modelo, por ejemplo gemini-3.5-flash-lite')
+    .default('gemini-3.5-flash-lite'),
+  GEMINI_TIMEOUT_MS: int(1000, 120000, 20000),
 });
+
+/** `CLAVE=` sin valor (lo normal al copiar .env.example) equivale a no definirla. */
+export const withoutEmpty = (env) => Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
 
 /**
  * Lee y valida la configuración. Falla al arrancar, no en el primer request:
  * un secreto ausente en producción tiene que impedir el deploy.
  */
 export function loadConfig(env = process.env) {
-  const parsed = envSchema.safeParse(env);
+  const parsed = envSchema.safeParse(withoutEmpty(env));
   if (!parsed.success) {
     const detail = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Configuración inválida. ${detail}`);
@@ -145,6 +159,12 @@ export function loadConfig(env = process.env) {
       maxConnections: e.WS_MAX_CONNECTIONS,
       maxPerIp: e.WS_MAX_PER_IP,
       heartbeatMs: 30_000,
+    }),
+    // La clave vive solo en el servidor: ninguna respuesta de la API ni ningún log la incluye.
+    ai: Object.freeze({
+      apiKey: e.GEMINI_API_KEY ?? null,
+      model: e.GEMINI_MODEL,
+      timeoutMs: e.GEMINI_TIMEOUT_MS,
     }),
   });
 }

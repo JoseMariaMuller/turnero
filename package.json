@@ -6,7 +6,7 @@
   "description": "Reservas de turnos en tiempo real para negocios chicos",
   "license": "MIT",
   "engines": {
-    "node": ">=20.11"
+    "node": ">=20.12"
   },
   "workspaces": [
     "server",

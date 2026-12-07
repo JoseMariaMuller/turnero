@@ -1,0 +1,51 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { AppError, notFound } from '../lib/errors.js';
+import { slugString, validate } from '../middleware/validate.js';
+import { Business } from '../models/Business.js';
+
+// Topes del historial: alcanzan para una charla de turnos y acotan los tokens por pedido.
+export const MAX_MESSAGES = 20;
+export const MAX_TEXT = 1000;
+// Cubre el peor caso válido (20 × 1000 caracteres de 3 bytes en UTF-8, unos 60 kB) más el JSON.
+export const CHAT_BODY_LIMIT = '64kb';
+
+const message = z.strictObject({
+  role: z.enum(['user', 'model']),
+  text: z.string().trim().min(1, 'El mensaje está vacío').max(MAX_TEXT, `Máximo ${MAX_TEXT} caracteres`),
+});
+
+const chatBody = z.strictObject({
+  businessSlug: slugString,
+  messages: z
+    .array(message)
+    .min(1, 'Escribí un mensaje')
+    .max(MAX_MESSAGES, 'La conversación es demasiado larga')
+    .refine((messages) => messages.at(-1)?.role === 'user', 'El último mensaje tiene que ser del cliente'),
+});
+
+/**
+ * POST /api/chat: el cliente manda el historial (sin estado en el servidor)
+ * y recibe la próxima respuesta del asistente del negocio.
+ */
+export function chatRoutes({ assistant }) {
+  const router = Router();
+
+  // Antes de validar y de tocar la base: sin clave no hay nada que hacer.
+  const requireAssistant = (_req, _res, next) =>
+    assistant
+      ? next()
+      : next(new AppError(503, 'AI_DISABLED', 'El asistente no está configurado en este servidor'));
+
+  router.post('/', requireAssistant, validate({ body: chatBody }), async (req, res) => {
+    const { businessSlug, messages } = req.valid.body;
+    // Se busca antes de llamar al modelo: un negocio inexistente no gasta cuota.
+    const business = await Business.findOne({ slug: businessSlug, active: true }).lean();
+    if (!business) throw notFound('Ese negocio no existe');
+
+    const text = await assistant.reply({ business, messages });
+    res.json({ reply: { role: 'model', text } });
+  });
+
+  return router;
+}

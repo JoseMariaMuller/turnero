@@ -9,3 +9,4 @@ playwright-report/
 .lighthouseci/
 *.log
 .DS_Store
+.wt-old/
