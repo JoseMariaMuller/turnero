@@ -179,6 +179,22 @@ describe('POST /api/chat', () => {
   });
 });
 
+describe('GET /api/chat', () => {
+  it('avisa que el asistente está prendido cuando hay clave', async () => {
+    const { fetchImpl, calls } = fakeFetch();
+    const res = await request(appWithGemini(fetchImpl)).get('/api/chat');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ enabled: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('avisa que está apagado sin clave, para que la página no muestre el chat', async () => {
+    const res = await request(createApp({ config: testConfig(), logger: silent })).get('/api/chat');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ enabled: false });
+  });
+});
+
 describe('POST /api/chat: validación', () => {
   const cases = [
     ['sin mensajes', { messages: [] }],

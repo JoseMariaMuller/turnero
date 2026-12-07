@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 4173;
+const FAKE_GEMINI_PORT = 4199;
 
 // Firefox y WebKit corren en el CI y con `npm run e2e:all`. No son el valor por defecto porque en
 // Windows necesitan librerías del sistema que no siempre están (Visual C++ Redistributable).
@@ -31,29 +32,40 @@ export default defineConfig({
         ]
       : []),
   ],
-  webServer: {
-    // Servidor real (Express + WebSocket + MongoDB en memoria) sirviendo el build de producción.
-    command: 'node server/scripts/memory-server.js',
-    url: `http://localhost:${PORT}/api/health`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-    env: {
-      PORT: String(PORT),
-      LOG_LEVEL: 'warn',
-      SCRYPT_LOG_N: '10',
-      // Cuenta de administración solo para los tests, contra la base en memoria.
-      ADMIN_EMAIL: 'admin@e2e.test',
-      ADMIN_PASSWORD: 'clave-admin-e2e-123',
-      RATE_LIMIT_GLOBAL_MAX: '100000',
-      RATE_LIMIT_LOGIN_MAX: '1000',
-      RATE_LIMIT_LOGIN_ACCOUNT_MAX: '1000',
-      RATE_LIMIT_REGISTER_MAX: '1000',
-      RATE_LIMIT_REFRESH_MAX: '1000',
-      RATE_LIMIT_BOOKING_MAX: '1000',
-      RATE_LIMIT_RECOVERY_MAX: '1000',
-      RATE_LIMIT_RECOVERY_ACCOUNT_MAX: '1000',
-      // Los mails quedan en una bandeja en memoria que los tests leen por /api/dev/mailbox.
-      MAIL_TRANSPORT: 'memory',
+  webServer: [
+    {
+      // Gemini falsa y determinista: el asistente se prueba sin clave ni cuota (server/scripts/fake-gemini.js).
+      command: `node server/scripts/fake-gemini.js ${FAKE_GEMINI_PORT}`,
+      port: FAKE_GEMINI_PORT,
+      reuseExistingServer: !process.env.CI,
     },
-  },
+    {
+      // Servidor real (Express + WebSocket + MongoDB en memoria) sirviendo el build de producción.
+      command: 'node server/scripts/memory-server.js',
+      url: `http://localhost:${PORT}/api/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+      env: {
+        PORT: String(PORT),
+        LOG_LEVEL: 'warn',
+        SCRYPT_LOG_N: '10',
+        // Cuenta de administración solo para los tests, contra la base en memoria.
+        ADMIN_EMAIL: 'admin@e2e.test',
+        ADMIN_PASSWORD: 'clave-admin-e2e-123',
+        RATE_LIMIT_GLOBAL_MAX: '100000',
+        RATE_LIMIT_LOGIN_MAX: '1000',
+        RATE_LIMIT_LOGIN_ACCOUNT_MAX: '1000',
+        RATE_LIMIT_REGISTER_MAX: '1000',
+        RATE_LIMIT_REFRESH_MAX: '1000',
+        RATE_LIMIT_BOOKING_MAX: '1000',
+        RATE_LIMIT_RECOVERY_MAX: '1000',
+        RATE_LIMIT_RECOVERY_ACCOUNT_MAX: '1000',
+        // Los mails quedan en una bandeja en memoria que los tests leen por /api/dev/mailbox.
+        MAIL_TRANSPORT: 'memory',
+        // El asistente habla con la Gemini falsa de arriba.
+        GEMINI_API_KEY: 'clave-falsa-e2e',
+        GEMINI_API_URL: `http://127.0.0.1:${FAKE_GEMINI_PORT}/v1/interactions`,
+      },
+    },
+  ],
 });

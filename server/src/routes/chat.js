@@ -38,6 +38,11 @@ export function chatRoutes({ assistant }) {
       ? next()
       : next(new AppError(503, 'AI_DISABLED', 'El asistente no está configurado en este servidor'));
 
+  // La página lo consulta para no mostrar el chat si el servidor no tiene clave. No gasta cuota.
+  router.get('/', (_req, res) => {
+    res.json({ enabled: Boolean(assistant) });
+  });
+
   router.post('/', requireAssistant, validate({ body: chatBody }), async (req, res) => {
     const { businessSlug, messages } = req.valid.body;
     // Se busca antes de llamar al modelo: un negocio inexistente no gasta cuota.
