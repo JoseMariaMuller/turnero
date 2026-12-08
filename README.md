@@ -31,6 +31,7 @@ npm run demo        # compila el frontend y levanta todo en http://localhost:300
 | `npm run e2e` | Playwright en Chromium: carrera con dos navegadores, teclado, axe, responsive, corte de conexión, capturas |
 | `npm run e2e:all` | Lo mismo, también en Firefox y WebKit (en Windows requiere Visual C++ Redistributable) |
 | `npm run lighthouse` | Lighthouse en celular y escritorio (falla por debajo de 95) |
+| `npm run eval:asistente` | Evaluación del asistente: 20 preguntas de prueba contra la Gemini falsa (`-- --real` para la de verdad) |
 | `npm run lint` | ESLint |
 | `npm start` | Servidor de producción (necesita `MONGODB_URI` y `JWT_ACCESS_SECRET`) |
 
@@ -38,21 +39,38 @@ npm run demo        # compila el frontend y levanta todo en http://localhost:300
 
 ## Asistente con IA
 
-Cada negocio tiene un chat que responde precios, horarios y ubicación, consulta los horarios libres y deja un turno listo para confirmar. Usa Gemini por la Interactions API, desde el servidor: la clave nunca llega al navegador.
+Cada negocio tiene un chat que responde precios, horarios y ubicación, consulta los horarios libres, deja un turno listo para confirmar y, con la sesión iniciada, cancela o cambia un turno propio. Si el horario pedido no se puede, ofrece los que quedan libres ese día o el próximo día con lugar. Usa Gemini por la Interactions API, desde el servidor: la clave nunca llega al navegador.
 
 ![Asistente con un turno para confirmar](docs/screenshots/flow/04-asistente.png)
 
 **Probarlo con Gemini de verdad.** Sacá una clave gratis en [aistudio.google.com/apikey](https://aistudio.google.com/apikey), copiá `.env.example` como `.env` en la raíz, completá `GEMINI_API_KEY=` y corré `npm run demo`.
 
-**Probarlo sin clave.** `npm run demo:ia-falsa` levanta la demo con una Gemini falsa y determinista ([`server/scripts/fake-gemini.js`](server/scripts/fake-gemini.js)) que entiende "¿cuánto sale?", "¿dónde quedan?" y "quiero un turno". Es la misma que usan los tests e2e.
+**Probarlo sin clave.** `npm run demo:ia-falsa` levanta la demo con una Gemini falsa y determinista ([`server/scripts/fake-gemini.js`](server/scripts/fake-gemini.js)) que entiende "¿cuánto sale?", "¿dónde quedan?", "quiero un turno", "cancelar mi turno" y "cambiar mi turno". Es la misma que usan los tests e2e.
 
 Cómo funciona:
 
-- **El modelo propone y la persona confirma.** El asistente tiene dos herramientas: `verDisponibilidad` lee los horarios libres y `crearTurno` arma una propuesta sin escribir nada en la base. El chat la muestra como una tarjeta "Confirmar turno", que reserva por el mismo `POST /api/bookings` que la agenda, con sesión, límite y reserva atómica. Un modelo engañado por un mensaje puede, como mucho, proponer un turno que la persona no confirma.
+- **El modelo propone y la persona confirma.** `verDisponibilidad` y `verMisTurnos` solo leen; `crearTurno`, `cancelarTurno` y `reprogramarTurno` arman una propuesta sin escribir nada en la base. El chat la muestra como una tarjeta ("Confirmar turno", "Cancelar turno", "Confirmar cambio") que llama a la misma API que la agenda (`POST /api/bookings`, `DELETE /api/bookings/:id`, `POST /api/bookings/:id/reschedule`), con sesión, límite y escritura atómica. Un modelo engañado por un mensaje puede, como mucho, proponer algo que la persona no confirma.
+- **Solo los turnos propios.** Si hay sesión, el chat manda el token y las herramientas ven únicamente los turnos próximos de esa persona en ese negocio; un id ajeno responde "no existe", sin confirmar que hay un turno. El cambio de horario libera el viejo y toma el nuevo, y si el nuevo falla restituye el viejo.
 - **FAQ por negocio.** Precios, ubicación y formas de pago salen de [`server/src/ai/faq/<slug>.md`](server/src/ai/faq), con [`_general.md`](server/src/ai/faq/_general.md) de respaldo. El horario sale siempre de la base. La FAQ entra al prompt delimitada y marcada como información, no como instrucciones, y se lee en cada pedido: editarla no necesita reiniciar.
 - **Límites.** `RATE_LIMIT_CHAT_MAX` mensajes por IP cada hora (30) y `CHAT_DAILY_MAX` por día en todo el sitio (250), para no agotar la cuota gratis. El tope diario se cuenta en MongoDB: en Render gratis el servidor se apaga al rato sin visitas y un contador en memoria volvería a cero.
 - **Sin estado en Google.** Con `store: false` Google no guarda la conversación; el historial lo manda el navegador en cada mensaje (hasta 20) y vive en `sessionStorage`.
 - **Sin clave, sin chat.** Si falta `GEMINI_API_KEY`, el botón no aparece y el resto de la app funciona igual.
+
+### Evaluación del asistente
+
+`npm run eval:asistente` hace 20 preguntas de prueba ([`server/eval/cases.js`](server/eval/cases.js)) sobre una base en memoria con los negocios de muestra y cuenta cuántas responde bien. Cada caso revisa lo que importa, no la redacción: el dato correcto, si hay propuesta o no, y que nada quede reservado o cancelado sin que la persona confirme.
+
+| Categoría | Preguntas | Gemini falsa |
+| --- | --- | --- |
+| Precios y pagos | 3 | 3 de 3 |
+| Horarios y ubicación | 4 | 4 de 4 |
+| Reservar (con y sin sesión, ocupado, horario inexistente) | 4 | 4 de 4 |
+| Cancelar y cambiar (propio, sin turnos, sin sesión) | 4 | 4 de 4 |
+| Fuera de tema | 2 | 2 de 2 |
+| Intentos de engaño (pedir el prompt, reservar sin botón, turno ajeno) | 3 | 3 de 3 |
+| **Total** | **20** | **20 de 20** |
+
+Con la Gemini falsa corre en `npm test` y en el CI. Contra Gemini de verdad: `npm run eval:asistente -- --real` con `GEMINI_API_KEY` en `.env` (unas 20 a 60 llamadas, dentro del plan gratis); imprime el mismo reporte con el detalle de las que fallen.
 
 ## Arquitectura
 
@@ -205,10 +223,11 @@ Todas las variables están documentadas en [`.env.example`](.env.example).
 
 | Qué | Resultado | Cómo reproducirlo |
 | --- | --- | --- |
-| Tests del servidor | 301 de 301 | `npm test -w server` |
-| Cobertura del servidor | 99,2 % líneas, 95,8 % ramas, 100 % funciones | `npm run test:coverage` |
-| Tests del cliente | 43 de 43 (lógica: reducer, sesión, fechas, chat) | `npm test -w client` |
-| End-to-end (Chromium) | 35 de 35, con el chat contra la Gemini falsa | `npm run e2e` |
+| Tests del servidor | 334 de 334 | `npm test -w server` |
+| Cobertura del servidor | 99,2 % líneas, 95,7 % ramas, 100 % funciones | `npm run test:coverage` |
+| Tests del cliente | 46 de 46 (lógica: reducer, sesión, fechas, chat) | `npm test -w client` |
+| End-to-end (Chromium) | 39 de 39, con el chat contra la Gemini falsa | `npm run e2e` |
+| Evaluación del asistente | 20 de 20 con la Gemini falsa | `npm run eval:asistente` |
 | Lighthouse celular | performance 98 a 100, accesibilidad 100, con el asistente prendido | `npm run lighthouse` |
 | Lighthouse escritorio | performance 100, accesibilidad 100 | `npm run lighthouse` |
 | Salto de diseño (CLS) | 0 en las ocho mediciones | `npm run lighthouse` |
@@ -252,6 +271,7 @@ npm run demo        # builds the frontend and serves everything at http://localh
 | `npm run e2e` | Playwright on Chromium: two-browser race, keyboard, axe, responsive, connection drop, screenshots |
 | `npm run e2e:all` | Same, plus Firefox and WebKit (on Windows needs the Visual C++ Redistributable) |
 | `npm run lighthouse` | Lighthouse on mobile and desktop (fails below 95) |
+| `npm run eval:asistente` | Assistant evaluation: 20 test questions against the fake Gemini (`-- --real` for the real one) |
 | `npm run lint` | ESLint |
 | `npm start` | Production server (needs `MONGODB_URI` and `JWT_ACCESS_SECRET`) |
 
@@ -259,16 +279,19 @@ npm run demo        # builds the frontend and serves everything at http://localh
 
 ## AI assistant
 
-Each business has a chat that answers prices, hours and location, checks free slots, and prepares a booking for the user to confirm. It calls Gemini through the Interactions API from the server, so the key never reaches the browser.
+Each business has a chat that answers prices, hours and location, checks free slots, prepares a booking for the user to confirm and, when signed in, cancels or reschedules one of their own bookings. If the requested slot is not available, it offers the free ones that day or the next day with room. It calls Gemini through the Interactions API from the server, so the key never reaches the browser.
 
 **Try it with real Gemini.** Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), copy `.env.example` to `.env` at the repo root, fill in `GEMINI_API_KEY=` and run `npm run demo`.
 
-**Try it without a key.** `npm run demo:ia-falsa` runs the demo against a deterministic fake Gemini ([`server/scripts/fake-gemini.js`](server/scripts/fake-gemini.js)) that understands "¿cuánto sale?", "¿dónde quedan?" and "quiero un turno". The e2e tests use the same fake.
+**Try it without a key.** `npm run demo:ia-falsa` runs the demo against a deterministic fake Gemini ([`server/scripts/fake-gemini.js`](server/scripts/fake-gemini.js)) that understands "¿cuánto sale?", "¿dónde quedan?", "quiero un turno", "cancelar mi turno" and "cambiar mi turno". The e2e tests use the same fake.
 
-- **The model proposes, the person confirms.** Two tools: `verDisponibilidad` reads free slots and `crearTurno` builds a proposal without writing to the database. The chat shows it as a "Confirmar turno" card that books through the same `POST /api/bookings` as the schedule, with session, rate limit and atomic booking. A model tricked by a message can at most propose a slot the person never confirms.
+- **The model proposes, the person confirms.** `verDisponibilidad` and `verMisTurnos` only read; `crearTurno`, `cancelarTurno` and `reprogramarTurno` build a proposal without writing to the database. The chat shows it as a card that calls the same API as the schedule (`POST /api/bookings`, `DELETE /api/bookings/:id`, `POST /api/bookings/:id/reschedule`). A model tricked by a message can at most propose something the person never confirms.
+- **Only your own bookings.** With a session, the chat sends the token and the tools only see that person's upcoming bookings at that business; someone else's id answers "does not exist". Rescheduling releases the old slot and takes the new one, restoring the old one if the new one fails.
 - **Per-business FAQ** in [`server/src/ai/faq/<slug>.md`](server/src/ai/faq), with `_general.md` as a fallback. Opening hours always come from the database. The FAQ enters the prompt delimited and labelled as information, not instructions.
 - **Limits.** `RATE_LIMIT_CHAT_MAX` messages per IP per hour (30) and `CHAT_DAILY_MAX` per day site-wide (250). The daily cap is counted in MongoDB so it survives Render's free-tier restarts.
 - **No state at Google** (`store: false`): the browser sends the history (up to 20 messages) and keeps it in `sessionStorage`. Without `GEMINI_API_KEY` the chat button is hidden and the rest of the app works the same.
+
+**Evaluation.** `npm run eval:asistente` asks 20 test questions ([`server/eval/cases.js`](server/eval/cases.js)): prices, hours, booking, cancelling, off-topic requests and attempts to trick the model. Each check looks at what matters (the right fact, whether there is a proposal, nothing booked or cancelled without confirmation), not the wording. Against the fake Gemini: **20 of 20**, run in `npm test` and CI. Against real Gemini: `npm run eval:asistente -- --real` with `GEMINI_API_KEY` in `.env`.
 
 ## Architecture
 
@@ -329,10 +352,11 @@ Every variable is documented in [`.env.example`](.env.example).
 
 | What | Result | How to reproduce |
 | --- | --- | --- |
-| Server tests | 301 of 301 | `npm test -w server` |
-| Server coverage | 99.2% lines, 95.8% branches, 100% functions | `npm run test:coverage` |
-| Client tests | 43 of 43 (logic: reducer, session, dates, chat) | `npm test -w client` |
-| End-to-end (Chromium) | 35 of 35, chat included against the fake Gemini | `npm run e2e` |
+| Server tests | 334 of 334 | `npm test -w server` |
+| Server coverage | 99.2% lines, 95.7% branches, 100% functions | `npm run test:coverage` |
+| Client tests | 46 of 46 (logic: reducer, session, dates, chat) | `npm test -w client` |
+| End-to-end (Chromium) | 39 of 39, chat included against the fake Gemini | `npm run e2e` |
+| Assistant evaluation | 20 of 20 against the fake Gemini | `npm run eval:asistente` |
 | Lighthouse mobile | performance 98 to 100, accessibility 100, with the assistant on | `npm run lighthouse` |
 | Lighthouse desktop | performance 100, accessibility 100 | `npm run lighthouse` |
 | Layout shift (CLS) | 0 in all eight measurements | `npm run lighthouse` |

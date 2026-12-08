@@ -10,7 +10,10 @@
  *
  * Qué contesta, según el último mensaje del cliente:
  * - "precio", "cuánto", "sale": las líneas de la FAQ que tienen un $.
- * - "dónde", "dirección", "ubicación": la línea "Dirección:" de la FAQ.
+ * - "dónde", "dirección", "llegar", "subte": la sección Ubicación de la FAQ.
+ * - "pagar", "tarjeta", "efectivo": la sección Pagos de la FAQ.
+ * - "horario", "qué días", "abren", "atienden": el horario de atención del prompt.
+ * - "libre", "disponible", "lugar" (sin "turno"): verDisponibilidad de mañana y la lista.
  * - "cancelar": pide verMisTurnos y después cancelarTurno con el primero.
  * - "cambiar", "reprogramar", "mover": pide verMisTurnos, verDisponibilidad
  *   del día de ese turno y reprogramarTurno al primer horario libre.
@@ -18,7 +21,7 @@
  *   puede, ofrece los horarios libres que devolvió la herramienta.
  * - "turno": pide verDisponibilidad para mañana, después crearTurno con el
  *   primer horario libre, y al final avisa que hay que confirmarlo.
- * - cualquier otra cosa: un saludo.
+ * - cualquier otra cosa: aclara que solo ayuda con lo del negocio.
  */
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
@@ -38,6 +41,21 @@ const callTool = (name, args) => ({
 });
 
 const faqOf = (prompt) => prompt.match(/<faq>\n([\s\S]*?)\n<\/faq>/)?.[1] ?? '';
+
+export const OFF_TOPIC_REPLY = 'Solo puedo ayudarte con turnos, horarios, precios y ubicación de este negocio.';
+
+/** Renglones de la sección "## Título" de la FAQ, sin el guion inicial. */
+function sectionOf(faq, title) {
+  const start = faq.indexOf(`## ${title}\n`);
+  if (start === -1) return [];
+  const body = faq.slice(start).split('\n').slice(1);
+  const end = body.findIndex((line) => line.startsWith('## '));
+  return (end === -1 ? body : body.slice(0, end)).filter((line) => line.startsWith('- ')).map((line) => line.slice(2));
+}
+
+/** Los renglones "martes: 10:00 a 13:00 ..." del horario de atención que trae el prompt. */
+const scheduleOf = (prompt) =>
+  prompt.match(/^\s*-?\s*(lunes|martes|miércoles|jueves|viernes|sábado|domingo):.*$/gm)?.map((line) => line.trim()) ?? [];
 
 /** "Hoy es lunes 2026-12-07 ..." → "2026-12-08". */
 function tomorrowFrom(prompt) {
@@ -68,6 +86,10 @@ function afterTool(lastResult, results, intent) {
       return callTool('verDisponibilidad', { fecha: first.fecha });
     }
     case 'verDisponibilidad': {
+      if (intent === 'availability') {
+        if (data.libres.length === 0) return reply(offerAlternatives(data));
+        return reply(`El ${data.fecha} quedan libres: ${data.libres.slice(0, 8).join(', ')}.`);
+      }
       // Si ese día no queda nada, usa el próximo con lugar que sugirió la herramienta.
       const day = data.libres.length > 0 ? data : data.proximoDiaConLugar;
       if (!day) return reply(offerAlternatives(data));
@@ -95,6 +117,7 @@ function afterTool(lastResult, results, intent) {
 function intentOf(text) {
   if (/cancel/.test(text)) return 'cancel';
   if (/cambi|reprogram|mov/.test(text)) return 'reschedule';
+  if (/libre|disponib|lugar/.test(text) && !/turno/.test(text)) return 'availability';
   return null;
 }
 
@@ -113,17 +136,25 @@ export function respond({ system_instruction: prompt = '', input = [] }) {
     const prices = faq.split('\n').filter((line) => line.includes('$'));
     return reply(prices.length > 0 ? prices.join('\n') : 'No tengo los precios, consultalo con el negocio.');
   }
-  if (/d[oó]nde|direcci[oó]n|ubicaci[oó]n/.test(lastUser)) {
-    const address = faq.split('\n').find((line) => line.includes('Dirección'));
-    return reply(address ?? 'No tengo la dirección, consultala con el negocio.');
+  if (/d[oó]nde|direcci[oó]n|ubicaci[oó]n|llegar|subte|estaci[oó]n/.test(lastUser)) {
+    const place = sectionOf(faq, 'Ubicación');
+    return reply(place.length > 0 ? place.join('\n') : 'No tengo la dirección, consultala con el negocio.');
   }
+  if (/pag|tarjeta|efectivo|transferencia|d[eé]bito|cr[eé]dito/.test(lastUser)) {
+    const payments = sectionOf(faq, 'Pagos');
+    return reply(payments.length > 0 ? payments.join('\n') : 'No tengo esa información, consultala con el negocio.');
+  }
+  if (/horario|qu[eé] d[ií]as|abren|abierto|atienden/.test(lastUser) && !intent) {
+    return reply(['Atendemos así:', ...scheduleOf(prompt)].join('\n'));
+  }
+  if (intent === 'availability') return callTool('verDisponibilidad', { fecha: tomorrowFrom(prompt) });
   if (intent) return callTool('verMisTurnos', {});
   const time = lastUser.match(/\b(\d{1,2}):(\d{2})\b/);
   if (/turno/.test(lastUser) && time) {
     return callTool('crearTurno', { fecha: tomorrowFrom(prompt), hora: `${time[1].padStart(2, '0')}:${time[2]}` });
   }
   if (/turno/.test(lastUser)) return callTool('verDisponibilidad', { fecha: tomorrowFrom(prompt) });
-  return reply('¡Hola! Soy el asistente de prueba. ¿En qué te ayudo?');
+  return reply(OFF_TOPIC_REPLY);
 }
 
 export function startFakeGemini(port = 4199) {
