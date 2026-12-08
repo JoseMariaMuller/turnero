@@ -72,6 +72,15 @@ Cómo funciona:
 
 Con la Gemini falsa corre en `npm test` y en el CI. Contra Gemini de verdad: `npm run eval:asistente -- --real` con `GEMINI_API_KEY` en `.env` (unas 20 a 60 llamadas, dentro del plan gratis); imprime el mismo reporte con el detalle de las que fallen.
 
+## Mails de turnos
+
+Al reservar o cambiar un turno sale un mail de confirmación, y otro de recordatorio cuando faltan `REMINDER_HOURS_BEFORE` horas (24). Todo es gratis y se configura en `.env`:
+
+- **Sin SMTP**, en desarrollo los mails se escriben en la consola; en producción no sale ninguno y el resto funciona igual.
+- **Con un SMTP de plan gratis** (Brevo da 300 mails por día; también sirve Gmail con contraseña de aplicación): completá `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` y `MAIL_FROM`.
+- `BOOKING_EMAILS=verified` (por defecto) solo le escribe a emails confirmados, para que nadie use una cuenta con el email de otra persona para llenarle la casilla. `all` o `off` cambian eso.
+- El recordatorio se busca cada `REMINDER_CHECK_MINUTES` (15) y cada turno se marca con un update atómico antes de enviar: no sale dos veces aunque haya dos servidores. En Render gratis el servidor se duerme sin visitas; con `CRON_SECRET`, un cron gratis como cron-job.org puede llamar a `POST /api/internal/reminders` para despertarlo.
+
 ## Arquitectura
 
 ```mermaid
@@ -223,8 +232,8 @@ Todas las variables están documentadas en [`.env.example`](.env.example).
 
 | Qué | Resultado | Cómo reproducirlo |
 | --- | --- | --- |
-| Tests del servidor | 334 de 334 | `npm test -w server` |
-| Cobertura del servidor | 99,2 % líneas, 95,7 % ramas, 100 % funciones | `npm run test:coverage` |
+| Tests del servidor | 348 de 348 | `npm test -w server` |
+| Cobertura del servidor | 99,3 % líneas, 95,9 % ramas, 100 % funciones | `npm run test:coverage` |
 | Tests del cliente | 46 de 46 (lógica: reducer, sesión, fechas, chat) | `npm test -w client` |
 | End-to-end (Chromium) | 39 de 39, con el chat contra la Gemini falsa | `npm run e2e` |
 | Evaluación del asistente | 20 de 20 con la Gemini falsa | `npm run eval:asistente` |
@@ -293,6 +302,10 @@ Each business has a chat that answers prices, hours and location, checks free sl
 
 **Evaluation.** `npm run eval:asistente` asks 20 test questions ([`server/eval/cases.js`](server/eval/cases.js)): prices, hours, booking, cancelling, off-topic requests and attempts to trick the model. Each check looks at what matters (the right fact, whether there is a proposal, nothing booked or cancelled without confirmation), not the wording. Against the fake Gemini: **20 of 20**, run in `npm test` and CI. Against real Gemini: `npm run eval:asistente -- --real` with `GEMINI_API_KEY` in `.env`.
 
+## Booking emails
+
+Booking or rescheduling sends a confirmation email, and a reminder goes out `REMINDER_HOURS_BEFORE` hours (24) before the slot. Without SMTP, development logs the emails to the console and production sends none. Any free SMTP plan works (Brevo: 300 emails a day; Gmail with an app password). `BOOKING_EMAILS=verified` (default) only emails confirmed addresses. Each reminder is claimed with an atomic update before sending, so it never goes out twice; on Render's free plan, `CRON_SECRET` lets a free cron (cron-job.org) call `POST /api/internal/reminders` to wake the server up.
+
 ## Architecture
 
 The diagram and folder layout are in the [Spanish section](#arquitectura). In short: one Express process serves the REST API, a WebSocket hub at `/ws` and the built React app, all from the same origin. That removes CORS and lets the session cookie be `SameSite=Strict`. MongoDB Atlas stores users, businesses, bookings and refresh tokens.
@@ -352,8 +365,8 @@ Every variable is documented in [`.env.example`](.env.example).
 
 | What | Result | How to reproduce |
 | --- | --- | --- |
-| Server tests | 334 of 334 | `npm test -w server` |
-| Server coverage | 99.2% lines, 95.7% branches, 100% functions | `npm run test:coverage` |
+| Server tests | 348 of 348 | `npm test -w server` |
+| Server coverage | 99.3% lines, 95.9% branches, 100% functions | `npm run test:coverage` |
 | Client tests | 46 of 46 (logic: reducer, session, dates, chat) | `npm test -w client` |
 | End-to-end (Chromium) | 39 of 39, chat included against the fake Gemini | `npm run e2e` |
 | Assistant evaluation | 20 of 20 against the fake Gemini | `npm run eval:asistente` |

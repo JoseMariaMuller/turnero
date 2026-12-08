@@ -33,3 +33,15 @@ services:
       # Mensajes al asistente por día en todo el sitio: cuida la cuota gratis de Gemini.
       - key: CHAT_DAILY_MAX
         value: "250"
+      # Emails por un SMTP gratis (por ejemplo Brevo). Vacío, no sale ningún mail y el resto funciona igual.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # Para que un cron gratis (cron-job.org) despierte el servidor y mande los recordatorios.
+      - key: CRON_SECRET
+        generateValue: true

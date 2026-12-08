@@ -10,9 +10,22 @@ const startsAt = z
 const bookBody = z.strictObject({ businessId: objectId, startsAt });
 const rescheduleBody = z.strictObject({ startsAt });
 
-export function bookingRoutes({ authenticate, limiters, bookingService }) {
+/**
+ * @param {{
+ *   authenticate: Function, limiters: object, bookingService: object,
+ *   notifier: { bookingConfirmed: Function }, background: { run: Function },
+ *   linkOrigin: (req: object) => string,
+ * }} deps
+ */
+export function bookingRoutes({ authenticate, limiters, bookingService, notifier, background, linkOrigin }) {
   const router = Router();
   router.use(authenticate);
+
+  // El mail sale después de responder: reservar no espera al servidor de correo.
+  const confirmByMail = (req, booking, previous = null) =>
+    background.run('booking_email', () =>
+      notifier.bookingConfirmed(req.user.id, booking, { previous, origin: linkOrigin(req) }),
+    );
 
   router.get('/mine', async (req, res) => {
     res.json({ bookings: await bookingService.listMine(req.user.id) });
@@ -21,6 +34,7 @@ export function bookingRoutes({ authenticate, limiters, bookingService }) {
   router.post('/', limiters.booking, validate({ body: bookBody }), async (req, res) => {
     const booking = await bookingService.book({ userId: req.user.id, ...req.valid.body });
     res.status(201).json({ booking });
+    confirmByMail(req, booking);
   });
 
   // Cambiar de horario un turno propio (lo usa la tarjeta "Confirmar cambio" del asistente).
@@ -35,6 +49,7 @@ export function bookingRoutes({ authenticate, limiters, bookingService }) {
         startsAt: req.valid.body.startsAt,
       });
       res.json(result);
+      confirmByMail(req, result.booking, result.previous);
     },
   );
 

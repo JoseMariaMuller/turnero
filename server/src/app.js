@@ -21,9 +21,11 @@ import { bookingRoutes } from './routes/bookings.js';
 import { businessRoutes } from './routes/businesses.js';
 import { CHAT_BODY_LIMIT, chatRoutes } from './routes/chat.js';
 import { devRoutes } from './routes/dev.js';
+import { internalRoutes } from './routes/internal.js';
 import { createAccountService } from './services/account.js';
 import { createAuthService } from './services/auth.js';
 import { createBookingService } from './services/bookings.js';
+import { createNotifier } from './services/notifications.js';
 import { createRecoveryService } from './services/recovery.js';
 import { createTokenService } from './services/tokens.js';
 
@@ -52,12 +54,15 @@ export function createApp({
   const accountService = createAccountService({ config, tokens, hub, clock });
   const recoveryService = createRecoveryService({ config, tokens, mailer, clock });
   const background = createBackground(logger);
+  const notifier = createNotifier({ config, mailer, logger, clock });
   const assistant = aiClient
     ? createAssistant({ client: aiClient, tools: createTools({ bookingService }), faq, clock })
     : null;
   // Los tests esperan acá a que terminen los envíos que siguen después de responder.
   app.locals.background = background;
   app.locals.mailer = mailer;
+  // El servidor arranca con esto el chequeo periódico de recordatorios.
+  app.locals.notifier = notifier;
   const { authenticate, optionalAuth, requireRole } = createAuthMiddleware(tokens);
   const limiters = createLimiters(config);
 
@@ -121,7 +126,15 @@ export function createApp({
     authRoutes({ config, limiters, authService, accountService, recoveryService, background, authenticate }),
   );
   api.use('/businesses', businessRoutes({ authenticate, optionalAuth, requireRole, bookingService }));
-  api.use('/bookings', bookingRoutes({ authenticate, limiters, bookingService }));
+  // Links de los mails: la URL pública si está; si no (desarrollo), la del pedido.
+  const linkOrigin = (req) => config.publicOrigin ?? `${req.protocol}://${req.get('host')}`;
+  api.use(
+    '/bookings',
+    bookingRoutes({ authenticate, limiters, bookingService, notifier, background, linkOrigin }),
+  );
+  if (config.notifications.cronSecret) {
+    api.use('/internal', internalRoutes({ secret: config.notifications.cronSecret, notifier, limiter: limiters.login }));
+  }
   api.use('/admin', adminRoutes({ authenticate, requireRole, tokens, hub }));
   // Bandeja de desarrollo: solo existe con el transporte en memoria, que la configuración prohíbe en producción.
   if (mailer.transport === 'memory') api.use('/dev', devRoutes({ mailer }));

@@ -13,6 +13,8 @@ const bookingSchema = new mongoose.Schema(
     status: { type: String, enum: ['confirmed', 'cancelled'], default: 'confirmed' },
     cancelledAt: { type: Date },
     cancelledBy: { type: ObjectId, ref: 'User' },
+    // Cuándo salió el recordatorio por mail; sin valor, todavía no salió.
+    reminderSentAt: { type: Date },
   },
   { timestamps: true },
 );
@@ -35,6 +37,8 @@ bookingSchema.index(
 
 bookingSchema.index({ user: 1, startsAt: -1 });
 bookingSchema.index({ business: 1, day: 1 });
+/** Para buscar los turnos confirmados que necesitan recordatorio. */
+bookingSchema.index({ startsAt: 1 }, { partialFilterExpression: { status: 'confirmed' }, name: 'confirmed_by_start' });
 
 export function toPublicBooking(b) {
   return {

@@ -38,10 +38,22 @@ export async function start({ config = loadConfig(), logger = createLogger(confi
   const { port } = server.address();
   logger.info('listening', { port, env: config.env });
 
+  // Recordatorios de turnos: una pasada al arrancar y después cada REMINDER_CHECK_MINUTES.
+  const { notifier } = app.locals;
+  const remind = () =>
+    notifier.sendDueReminders().catch((err) => logger.error('reminders_failed', { error: err.message }));
+  let reminderTimer = null;
+  if (notifier.enabled && config.notifications.reminderCheckMs > 0) {
+    remind();
+    reminderTimer = setInterval(remind, config.notifications.reminderCheckMs);
+    reminderTimer.unref();
+  }
+
   let closing = null;
   /** Apagado ordenado: deja de aceptar, cierra sockets y suelta la base. */
   function close() {
     closing ??= (async () => {
+      clearInterval(reminderTimer);
       await hub.close();
       await new Promise((resolve) => {
         server.close(() => resolve());
