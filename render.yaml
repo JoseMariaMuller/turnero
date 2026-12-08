@@ -5,6 +5,9 @@ services:
     name: turnero-live
     runtime: node
     plan: free
+    # Despliega solo desde main, cada vez que se actualiza.
+    branch: main
+    autoDeploy: true
     # NODE_ENV=production haría que npm omita vite: se incluyen las dependencias de desarrollo para compilar.
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
