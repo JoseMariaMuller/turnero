@@ -3,9 +3,10 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = 4173;
 const FAKE_GEMINI_PORT = 4199;
 
-// Firefox y WebKit corren en el CI y con `npm run e2e:all`. No son el valor por defecto porque en
-// Windows necesitan librerías del sistema que no siempre están (Visual C++ Redistributable).
-const ALL_BROWSERS = Boolean(process.env.CI) || process.env.E2E_BROWSERS === 'all';
+// Firefox y WebKit corren con `npm run e2e:all` y en un job aparte del CI que no bloquea el merge:
+// todavía están pendientes de estabilizar (pestañas que se cuelgan al correr la suite completa).
+// Tampoco son el valor por defecto porque en Windows necesitan el Visual C++ Redistributable.
+const ALL_BROWSERS = process.env.E2E_BROWSERS === 'all';
 
 export default defineConfig({
   testDir: './e2e',

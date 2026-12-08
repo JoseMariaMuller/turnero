@@ -34,6 +34,8 @@ npm run demo        # compila el frontend y levanta todo en http://localhost:300
 | `npm run lint` | ESLint |
 | `npm start` | Servidor de producción (necesita `MONGODB_URI` y `JWT_ACCESS_SECRET`) |
 
+> Firefox y WebKit están pendientes de estabilizar: al correr la suite completa algunas pestañas se cuelgan, así que en el CI corren en un job aparte que no bloquea el merge.
+
 ## Asistente con IA
 
 Cada negocio tiene un chat que responde precios, horarios y ubicación, consulta los horarios libres y deja un turno listo para confirmar. Usa Gemini por la Interactions API, desde el servidor: la clave nunca llega al navegador.
@@ -252,6 +254,8 @@ npm run demo        # builds the frontend and serves everything at http://localh
 | `npm run lighthouse` | Lighthouse on mobile and desktop (fails below 95) |
 | `npm run lint` | ESLint |
 | `npm start` | Production server (needs `MONGODB_URI` and `JWT_ACCESS_SECRET`) |
+
+> Firefox and WebKit are pending stabilization: some tabs crash when the full suite runs, so in CI they run in a separate job that does not block merging.
 
 ## AI assistant
 
