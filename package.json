@@ -24,7 +24,8 @@
     "e2e:all": "node -e \"process.env.E2E_BROWSERS='all';require('child_process').execSync('npx playwright test',{stdio:'inherit'})\"",
     "lint": "eslint .",
     "lighthouse": "node scripts/lighthouse.mjs",
-    "eval:asistente": "node server/scripts/eval-asistente.js"
+    "eval:asistente": "node server/scripts/eval-asistente.js",
+    "gif": "npm run build && node scripts/flow-gif.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

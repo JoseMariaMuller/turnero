@@ -1442,6 +1442,10 @@ body:has(.assistant) .page {
   border-top: 2px solid var(--tinta);
 }
 
+.stats__row dd {
+  margin: 0.2rem 0 0;
+}
+
 .stats__row dt {
   font-size: var(--t-s);
   color: var(--gris);
