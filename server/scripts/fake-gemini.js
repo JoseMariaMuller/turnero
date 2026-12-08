@@ -11,6 +11,11 @@
  * Qué contesta, según el último mensaje del cliente:
  * - "precio", "cuánto", "sale": las líneas de la FAQ que tienen un $.
  * - "dónde", "dirección", "ubicación": la línea "Dirección:" de la FAQ.
+ * - "cancelar": pide verMisTurnos y después cancelarTurno con el primero.
+ * - "cambiar", "reprogramar", "mover": pide verMisTurnos, verDisponibilidad
+ *   del día de ese turno y reprogramarTurno al primer horario libre.
+ * - "turno ... a las HH:MM": pide crearTurno para mañana a esa hora; si no se
+ *   puede, ofrece los horarios libres que devolvió la herramienta.
  * - "turno": pide verDisponibilidad para mañana, después crearTurno con el
  *   primer horario libre, y al final avisa que hay que confirmarlo.
  * - cualquier otra cosa: un saludo.
@@ -42,22 +47,66 @@ function tomorrowFrom(prompt) {
   return date.toISOString().slice(0, 10);
 }
 
+const dataOf = (result) => JSON.parse(result.result[0].text);
+
+/** "Te quedan estos horarios libres: ..." con lo que devolvió la herramienta, o el próximo día con lugar. */
+function offerAlternatives({ fecha, libres = [], proximoDiaConLugar: next }) {
+  if (libres.length > 0) return `Te quedan estos horarios libres el ${fecha}: ${libres.join(', ')}.`;
+  if (next) return `El ${fecha} no queda lugar. El ${next.fecha} te quedan estos horarios libres: ${next.libres.join(', ')}.`;
+  return 'No encontré horarios libres en los próximos días.';
+}
+
+/** Respuesta a la última herramienta que se ejecutó; null si no hay ninguna. */
+function afterTool(lastResult, results, intent) {
+  const data = dataOf(lastResult);
+  switch (lastResult.name) {
+    case 'verMisTurnos': {
+      if (data.error) return reply('Para eso tenés que ingresar con tu cuenta.');
+      const [first] = data.turnos;
+      if (!first) return reply('No tenés turnos próximos en este negocio.');
+      if (intent === 'cancel') return callTool('cancelarTurno', { turno: first.turno });
+      return callTool('verDisponibilidad', { fecha: first.fecha });
+    }
+    case 'verDisponibilidad': {
+      // Si ese día no queda nada, usa el próximo con lugar que sugirió la herramienta.
+      const day = data.libres.length > 0 ? data : data.proximoDiaConLugar;
+      if (!day) return reply(offerAlternatives(data));
+      if (intent === 'reschedule') {
+        const [first] = dataOf(results.find((result) => result.name === 'verMisTurnos')).turnos;
+        return callTool('reprogramarTurno', { turno: first.turno, fecha: day.fecha, hora: day.libres[0] });
+      }
+      return callTool('crearTurno', { fecha: day.fecha, hora: day.libres[0] });
+    }
+    case 'crearTurno':
+      if (data.error) return reply(`No pude prepararlo: ${data.error}. ${offerAlternatives(data)}`);
+      return reply(`Te dejé listo el turno del ${data.fecha} a las ${data.hora}. Tocá "Confirmar turno" para reservarlo.`);
+    case 'cancelarTurno':
+      if (data.error) return reply(`No pude prepararlo: ${data.error}.`);
+      return reply(`Te dejé lista la cancelación del turno del ${data.fecha} a las ${data.hora}. Tocá "Cancelar turno" para confirmarla.`);
+    case 'reprogramarTurno':
+      if (data.error) return reply(`No pude prepararlo: ${data.error}. ${offerAlternatives(data)}`);
+      return reply(`Te dejé listo el cambio al ${data.fecha} a las ${data.hora}. Tocá "Confirmar cambio" para hacerlo.`);
+    default:
+      return null;
+  }
+}
+
+/** Qué quiere hacer el cliente con un turno que ya tiene. */
+function intentOf(text) {
+  if (/cancel/.test(text)) return 'cancel';
+  if (/cambi|reprogram|mov/.test(text)) return 'reschedule';
+  return null;
+}
+
 /** Decide la próxima respuesta a partir del pedido completo. */
 export function respond({ system_instruction: prompt = '', input = [] }) {
   const lastUser = input.findLast((step) => step.type === 'user_input')?.content?.[0]?.text?.toLowerCase() ?? '';
   const results = input.filter((step) => step.type === 'function_result');
   const lastResult = results.at(-1);
+  const intent = intentOf(lastUser);
 
-  if (lastResult?.name === 'verDisponibilidad') {
-    const { fecha, libres = [] } = JSON.parse(lastResult.result[0].text);
-    if (libres.length === 0) return reply(`El ${fecha} no hay horarios libres. ¿Probamos otro día?`);
-    return callTool('crearTurno', { fecha, hora: libres[0] });
-  }
-  if (lastResult?.name === 'crearTurno') {
-    const data = JSON.parse(lastResult.result[0].text);
-    if (data.error) return reply(`No pude prepararlo: ${data.error}.`);
-    return reply(`Te dejé listo el turno del ${data.fecha} a las ${data.hora}. Tocá "Confirmar turno" para reservarlo.`);
-  }
+  const next = lastResult ? afterTool(lastResult, results, intent) : null;
+  if (next) return next;
 
   const faq = faqOf(prompt);
   if (/precio|cu[aá]nto|sale/.test(lastUser)) {
@@ -67,6 +116,11 @@ export function respond({ system_instruction: prompt = '', input = [] }) {
   if (/d[oó]nde|direcci[oó]n|ubicaci[oó]n/.test(lastUser)) {
     const address = faq.split('\n').find((line) => line.includes('Dirección'));
     return reply(address ?? 'No tengo la dirección, consultala con el negocio.');
+  }
+  if (intent) return callTool('verMisTurnos', {});
+  const time = lastUser.match(/\b(\d{1,2}):(\d{2})\b/);
+  if (/turno/.test(lastUser) && time) {
+    return callTool('crearTurno', { fecha: tomorrowFrom(prompt), hora: `${time[1].padStart(2, '0')}:${time[2]}` });
   }
   if (/turno/.test(lastUser)) return callTool('verDisponibilidad', { fecha: tomorrowFrom(prompt) });
   return reply('¡Hola! Soy el asistente de prueba. ¿En qué te ayudo?');

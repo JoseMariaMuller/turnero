@@ -6,6 +6,7 @@ import {
   MAX_MESSAGES,
   MAX_TEXT,
   patchMessage,
+  proposalKind,
   saveChat,
   validProposal,
 } from './chat.js';
@@ -73,6 +74,30 @@ describe('propuestas del servidor', () => {
     expect(validProposal({ ...proposal, time: '9' })).toBe(false);
     expect(validProposal({ ...proposal, startsAt: 'no' })).toBe(false);
     expect(validProposal({ ...proposal, businessId: '' })).toBe(false);
+  });
+
+  const bookingId = '6b172cea8dd824d6b0d4f6cc';
+  const cancel = { ...proposal, kind: 'cancel', bookingId };
+  const reschedule = { ...proposal, kind: 'reschedule', bookingId, from: { day: '2026-12-07', time: '10:00', startsAt: '2026-12-07T13:00:00.000Z' } };
+
+  it('las propuestas sin tipo son de reservar, como las que mandaba el servidor antes', () => {
+    expect(proposalKind(proposal)).toBe('book');
+    expect(proposalKind(cancel)).toBe('cancel');
+    expect(validProposal({ ...proposal, kind: 'book' })).toBe(true);
+  });
+
+  it('acepta cancelar y cambiar solo con el id del turno, y cambiar con el horario anterior', () => {
+    expect(validProposal(cancel)).toBe(true);
+    expect(validProposal(reschedule)).toBe(true);
+    expect(validProposal({ ...cancel, bookingId: undefined })).toBe(false);
+    expect(validProposal({ ...cancel, bookingId: 'el de mañana' })).toBe(false);
+    expect(validProposal({ ...reschedule, from: undefined })).toBe(false);
+    expect(validProposal({ ...reschedule, from: { ...reschedule.from, time: 'temprano' } })).toBe(false);
+    expect(validProposal({ ...reschedule, from: { ...reschedule.from, startsAt: 'ayer' } })).toBe(false);
+  });
+
+  it('rechaza un tipo desconocido', () => {
+    expect(validProposal({ ...cancel, kind: 'borrar' })).toBe(false);
   });
 });
 

@@ -1294,6 +1294,13 @@ body:has(.assistant) .page {
   text-transform: uppercase;
 }
 
+/* En un cambio de turno, el horario anterior va tachado arriba del nuevo. */
+.proposal__before {
+  color: var(--gris);
+  font-size: var(--t-s);
+  text-decoration: line-through;
+}
+
 .proposal__error {
   color: var(--sello);
   font-weight: 600;

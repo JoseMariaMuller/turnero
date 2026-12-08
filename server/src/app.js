@@ -112,7 +112,7 @@ export function createApp({
   api.use(
     '/chat',
     express.json({ limit: CHAT_BODY_LIMIT }),
-    chatRoutes({ assistant, limiter: limiters.chat, budget: chatBudget }),
+    chatRoutes({ assistant, limiter: limiters.chat, budget: chatBudget, optionalAuth }),
   );
   api.use(express.json({ limit: '10kb' }));
   api.use(cookieParser());

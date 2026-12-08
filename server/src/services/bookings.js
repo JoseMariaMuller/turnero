@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { AppError, duplicateKeyOn, isDuplicateKey, notFound } from '../lib/errors.js';
 import { addDays, isValidDay, localParts } from '../lib/time.js';
 import { Booking, toPublicBooking } from '../models/Booking.js';
@@ -18,15 +19,8 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
     }
   }
 
-  /**
-   * Reserva un horario. No hay "consultar y después escribir": se intenta el
-   * insert y el índice único decide. Entre N pedidos simultáneos, MongoDB
-   * acepta uno y los demás reciben E11000, que acá se vuelve un 409.
-   */
-  async function book({ userId, businessId, startsAt }) {
-    const business = await Business.findOne({ _id: businessId, active: true }).lean();
-    if (!business) throw notFound('Ese negocio no existe');
-
+  /** El horario pedido, si existe en la agenda, no pasó y está dentro de los días abiertos. */
+  function bookableSlot(business, startsAt) {
     if (startsAt.getTime() <= clock().getTime()) {
       throw new AppError(400, 'SLOT_IN_PAST', 'Ese horario ya pasó');
     }
@@ -35,16 +29,13 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
     if (slot.day > lastDay(business)) {
       throw new AppError(400, 'OUT_OF_RANGE', 'Esa fecha está fuera de la agenda abierta');
     }
+    return slot;
+  }
 
-    let booking;
+  /** Inserta el turno; los índices únicos deciden y sus rechazos se vuelven un 409 claro. */
+  async function insertBooking({ business, userId, startsAt, slot }) {
     try {
-      booking = await Booking.create({
-        business: business._id,
-        user: userId,
-        startsAt,
-        day: slot.day,
-        time: slot.time,
-      });
+      return await Booking.create({ business: business._id, user: userId, startsAt, day: slot.day, time: slot.time });
     } catch (err) {
       if (duplicateKeyOn(err, 'startsAt')) {
         throw new AppError(409, 'SLOT_TAKEN', 'Ese horario se acaba de ocupar');
@@ -54,15 +45,104 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
       }
       throw err;
     }
+  }
 
-    hub?.publish(business._id.toString(), {
-      type: 'slot.booked',
-      businessId: business._id.toString(),
+  function publish(type, booking) {
+    hub?.publish(booking.business.toString(), {
+      type,
+      businessId: booking.business.toString(),
       startsAt: booking.startsAt.toISOString(),
       day: booking.day,
       time: booking.time,
     });
+  }
+
+  /**
+   * Reserva un horario. No hay "consultar y después escribir": se intenta el
+   * insert y el índice único decide. Entre N pedidos simultáneos, MongoDB
+   * acepta uno y los demás reciben E11000, que acá se vuelve un 409.
+   */
+  async function book({ userId, businessId, startsAt }) {
+    const business = await Business.findOne({ _id: businessId, active: true }).lean();
+    if (!business) throw notFound('Ese negocio no existe');
+
+    const slot = bookableSlot(business, startsAt);
+    const booking = await insertBooking({ business, userId, startsAt, slot });
+    publish('slot.booked', booking);
     return toPublicBooking(booking);
+  }
+
+  /** Turno confirmado y futuro de esta persona, o 404 (tampoco se confirma que exista uno ajeno). */
+  async function ownUpcoming({ bookingId, userId }) {
+    const booking = await Booking.findById(bookingId);
+    if (!booking || booking.user.toString() !== userId) throw notFound('Ese turno no existe');
+    if (booking.status === 'cancelled') throw new AppError(409, 'ALREADY_CANCELLED', 'Ese turno ya estaba cancelado');
+    if (booking.startsAt.getTime() <= clock().getTime()) {
+      throw new AppError(400, 'BOOKING_IN_PAST', 'Ese turno ya pasó');
+    }
+    return booking;
+  }
+
+  /**
+   * Cambia el horario de un turno propio. El índice "un turno por día" obliga a
+   * liberar el viejo antes de tomar el nuevo; si el nuevo falla, el viejo se
+   * restituye. Mientras tanto no se avisa nada por el canal en vivo, así que
+   * nadie ve el horario viejo libre por esos milisegundos.
+   */
+  async function reschedule({ bookingId, userId, startsAt }) {
+    const current = await ownUpcoming({ bookingId, userId });
+    if (current.startsAt.getTime() === startsAt.getTime()) {
+      throw new AppError(400, 'SAME_SLOT', 'Tu turno ya es en ese horario');
+    }
+    const business = await Business.findOne({ _id: current.business, active: true }).lean();
+    if (!business) throw notFound('Ese negocio no existe');
+    const slot = bookableSlot(business, startsAt);
+
+    const previous = await Booking.findOneAndUpdate(
+      { _id: current._id, status: 'confirmed' },
+      { $set: { status: 'cancelled', cancelledAt: clock(), cancelledBy: userId } },
+      { returnDocument: 'after' },
+    );
+    if (!previous) throw new AppError(409, 'ALREADY_CANCELLED', 'Ese turno ya estaba cancelado');
+
+    let booking;
+    try {
+      booking = await insertBooking({ business, userId, startsAt, slot });
+    } catch (err) {
+      await restore(previous);
+      throw err;
+    }
+    publish('slot.released', previous);
+    publish('slot.booked', booking);
+    return { booking: toPublicBooking(booking), previous: toPublicBooking(previous) };
+  }
+
+  /** Vuelve a confirmar un turno liberado por un cambio que no se pudo hacer. */
+  async function restore(booking) {
+    try {
+      await Booking.updateOne(
+        { _id: booking._id, status: 'cancelled' },
+        { $set: { status: 'confirmed' }, $unset: { cancelledAt: 1, cancelledBy: 1 } },
+      );
+    } catch (err) {
+      if (!isDuplicateKey(err)) throw err;
+      // Alguien reservó el horario viejo en esos milisegundos: no hay forma de devolverlo.
+      throw new AppError(409, 'RESCHEDULE_LOST', 'No se pudo cambiar el turno y tu horario anterior se ocupó');
+    }
+  }
+
+  /** Turnos confirmados y futuros de una persona en un negocio, del más próximo al más lejano. */
+  async function upcomingFor({ userId, businessId }) {
+    const bookings = await Booking.find({
+      user: userId,
+      business: businessId,
+      status: 'confirmed',
+      startsAt: mongoose.trusted({ $gt: clock() }),
+    })
+      .sort({ startsAt: 1 })
+      .limit(20)
+      .lean();
+    return bookings.map(toPublicBooking);
   }
 
   /** Cancela un turno. Pueden hacerlo quien lo reservó, quien administra el negocio o un admin. */
@@ -89,13 +169,7 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
     );
     if (!updated) throw new AppError(409, 'ALREADY_CANCELLED', 'Ese turno ya estaba cancelado');
 
-    hub?.publish(updated.business.toString(), {
-      type: 'slot.released',
-      businessId: updated.business.toString(),
-      startsAt: updated.startsAt.toISOString(),
-      day: updated.day,
-      time: updated.time,
-    });
+    publish('slot.released', updated);
     return toPublicBooking(updated);
   }
 
@@ -163,5 +237,5 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
     };
   }
 
-  return { book, cancel, availability, listMine, agenda };
+  return { book, reschedule, ownUpcoming, upcomingFor, cancel, availability, listMine, agenda };
 }

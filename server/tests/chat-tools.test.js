@@ -59,12 +59,12 @@ function toolResult(calls) {
 }
 
 describe('asistente: declaración de tools', () => {
-  it('declara verDisponibilidad y crearTurno en cada pedido', async () => {
+  it('declara las tools de consulta y de propuesta en cada pedido', async () => {
     const { business } = await setup();
     const { fetchImpl, calls } = scripted(text('¡Hola!'));
     await ask(appWith(fetchImpl), business.slug);
     const names = calls[0].tools.map((tool) => tool.name);
-    expect(names).toEqual(['verDisponibilidad', 'crearTurno']);
+    expect(names).toEqual(['verDisponibilidad', 'crearTurno', 'verMisTurnos', 'cancelarTurno', 'reprogramarTurno']);
     for (const tool of calls[0].tools) {
       expect(tool.type).toBe('function');
       expect(tool.parameters.type).toBe('object');
@@ -156,6 +156,7 @@ describe('asistente: crearTurno', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.proposal).toEqual({
+      kind: 'book',
       businessId: business._id.toString(),
       startsAt: zonedToUtc(TOMORROW, 10 * 60, TZ).toISOString(),
       day: TOMORROW,

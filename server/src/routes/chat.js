@@ -27,16 +27,19 @@ const chatBody = z.strictObject({
 /**
  * POST /api/chat: el cliente manda el historial (sin estado en el servidor)
  * y recibe la próxima respuesta del asistente del negocio. Si el asistente
- * preparó un turno, viene `proposal`: el cliente lo confirma con POST /api/bookings.
+ * preparó un turno, una cancelación o un cambio, viene `proposal`: el cliente
+ * lo confirma con la API de turnos de siempre. La sesión es opcional: con ella,
+ * el asistente puede ver y tocar los turnos de esa persona (y de nadie más).
  */
 /**
  * @param {{
  *   assistant: { reply: Function } | null,
  *   limiter: Function,
  *   budget: { take: () => Promise<boolean> },
+ *   optionalAuth: Function,
  * }} deps
  */
-export function chatRoutes({ assistant, limiter, budget }) {
+export function chatRoutes({ assistant, limiter, budget, optionalAuth }) {
   const router = Router();
 
   // Antes de validar y de tocar la base: sin clave no hay nada que hacer.
@@ -50,7 +53,7 @@ export function chatRoutes({ assistant, limiter, budget }) {
     res.json({ enabled: Boolean(assistant) });
   });
 
-  router.post('/', requireAssistant, limiter, validate({ body: chatBody }), async (req, res) => {
+  router.post('/', requireAssistant, limiter, optionalAuth, validate({ body: chatBody }), async (req, res) => {
     const { businessSlug, messages } = req.valid.body;
     // Se busca antes de llamar al modelo: un negocio inexistente no gasta cuota.
     const business = await Business.findOne({ slug: businessSlug, active: true }).lean();
@@ -64,7 +67,7 @@ export function chatRoutes({ assistant, limiter, budget }) {
       );
     }
 
-    const { text, proposal } = await assistant.reply({ business, messages });
+    const { text, proposal } = await assistant.reply({ business, messages, userId: req.user?.id ?? null });
     res.json({ reply: { role: 'model', text }, ...(proposal ? { proposal } : {}) });
   });
 
