@@ -61,16 +61,17 @@ export function slugify(name) {
   return base.length >= 2 && !RESERVED_SLUGS.has(base) ? base : `negocio-${base}`.replace(/-$/, '');
 }
 
+/** El negocio, si es de esta persona (o es admin); si no, 404 o 403. */
+export async function findOwned(id, user) {
+  const business = await Business.findById(id);
+  if (!business) throw notFound('Ese negocio no existe');
+  if (user.role !== 'admin' && business.owner.toString() !== user.id) throw forbidden();
+  return business;
+}
+
 export function businessRoutes({ authenticate, optionalAuth, requireRole, bookingService }) {
   const router = Router();
   const ownerOnly = [authenticate, requireRole('owner', 'admin')];
-
-  async function findOwned(id, user) {
-    const business = await Business.findById(id);
-    if (!business) throw notFound('Ese negocio no existe');
-    if (user.role !== 'admin' && business.owner.toString() !== user.id) throw forbidden();
-    return business;
-  }
 
   router.get('/', async (_req, res) => {
     const businesses = await Business.find({ active: true }).sort({ name: 1 }).limit(100).lean();

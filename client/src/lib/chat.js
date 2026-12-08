@@ -34,18 +34,35 @@ export function patchMessage(messages, id, changes) {
   return messages.map((message) => (message.id === id ? { ...message, ...changes } : message));
 }
 
-/** True si la propuesta de turno tiene la forma que manda el servidor. */
+const isText = (value, pattern) => typeof value === 'string' && pattern.test(value);
+const ID = /^[a-f0-9]{24}$/i;
+
+/** Qué propone el asistente: reservar (las propuestas viejas no traen `kind`), cancelar o cambiar un turno. */
+export const proposalKind = (proposal) => proposal?.kind ?? 'book';
+
+/** True si la propuesta tiene la forma que manda el servidor para su tipo. */
 export function validProposal(proposal) {
-  return Boolean(
-    proposal &&
+  if (!proposal || typeof proposal !== 'object') return false;
+  const slot =
     typeof proposal.businessId === 'string' &&
     proposal.businessId.length > 0 &&
-    typeof proposal.day === 'string' &&
-    DAY.test(proposal.day) &&
-    typeof proposal.time === 'string' &&
-    TIME.test(proposal.time) &&
+    isText(proposal.day, DAY) &&
+    isText(proposal.time, TIME) &&
     typeof proposal.startsAt === 'string' &&
-    !Number.isNaN(Date.parse(proposal.startsAt)),
+    !Number.isNaN(Date.parse(proposal.startsAt));
+  if (!slot) return false;
+
+  const kind = proposalKind(proposal);
+  if (kind === 'book') return true;
+  if (!isText(proposal.bookingId, ID)) return false;
+  if (kind === 'cancel') return true;
+  const from = proposal.from;
+  return (
+    kind === 'reschedule' &&
+    isText(from?.day, DAY) &&
+    isText(from?.time, TIME) &&
+    typeof from.startsAt === 'string' &&
+    !Number.isNaN(Date.parse(from.startsAt))
   );
 }
 

@@ -56,6 +56,65 @@ test.describe('asistente del negocio', () => {
     await expect(link).toHaveAttribute('href', /\/ingresar\?volver=.*dia%3D\d{4}-\d{2}-\d{2}%26hora%3D\d{2}%3A\d{2}/);
   });
 
+  /** Reserva desde el chat el primer horario libre desde mañana y devuelve su hora. */
+  async function bookTomorrow(panel) {
+    await ask(panel, 'Quiero un turno para mañana');
+    await expect(panel.getByRole('button', { name: 'Confirmar turno' })).toBeVisible();
+    const when = await panel.locator('.proposal__when').last().innerText();
+    await panel.getByRole('button', { name: 'Confirmar turno' }).click();
+    await expect(panel.getByText('Turno reservado.')).toBeVisible();
+    return when.split(', ').at(-1);
+  }
+
+  test('con sesión, cancela un turno propio desde el chat y la agenda lo libera', async ({ page }) => {
+    await signUp(page, 'Cancela');
+    const panel = await openAssistant(page, CANCHA);
+    const time = await bookTomorrow(panel);
+    await expect(page.getByRole('region', { name: 'Tu turno' })).toContainText(time);
+
+    await ask(panel, 'Quiero cancelar mi turno');
+    await expect(panel.getByText('Turno para cancelar')).toBeVisible();
+    await panel.getByRole('button', { name: 'Cancelar turno' }).click();
+
+    await expect(panel.getByText('Turno cancelado.')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Turno cancelado' })).toContainText(time);
+    await expect(page.getByRole('region', { name: 'Tu turno' })).toBeHidden();
+  });
+
+  test('con sesión, cambia un turno propio a otro horario', async ({ page }) => {
+    await signUp(page, 'Cambia');
+    const panel = await openAssistant(page, CANCHA);
+    const time = await bookTomorrow(panel);
+
+    await ask(panel, 'Quiero cambiar mi turno');
+    await expect(panel.getByText('Cambio de turno')).toBeVisible();
+    await expect(panel.locator('.proposal__before').last()).toContainText(time);
+    const next = (await panel.locator('.proposal__when').last().innerText()).split(', ').at(-1);
+    expect(next).not.toBe(time);
+    await panel.getByRole('button', { name: 'Confirmar cambio' }).click();
+
+    await expect(panel.getByText('Turno cambiado.')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Turno cambiado' })).toContainText(next);
+    await expect(page.getByRole('region', { name: 'Tu turno' })).toContainText(next);
+  });
+
+  test('si el horario pedido está ocupado, ofrece los que quedan libres', async ({ page }) => {
+    await signUp(page, 'Ocupado');
+    const panel = await openAssistant(page, CANCHA);
+    const time = await bookTomorrow(panel);
+
+    await ask(panel, `Quiero un turno mañana a las ${time}`);
+
+    await expect(panel.getByRole('log')).toContainText(/te quedan estos horarios libres/i);
+    await expect(panel.getByRole('button', { name: 'Confirmar turno' })).toHaveCount(0);
+  });
+
+  test('sin sesión, para cancelar pide ingresar', async ({ page }) => {
+    const panel = await openAssistant(page, CANCHA);
+    await ask(panel, 'Quiero cancelar mi turno');
+    await expect(panel.getByRole('log')).toContainText('tenés que ingresar con tu cuenta');
+  });
+
   test('Escape cierra el panel y devuelve el foco al botón', async ({ page }) => {
     const panel = await openAssistant(page, BARBERIA);
     await page.keyboard.press('Escape');

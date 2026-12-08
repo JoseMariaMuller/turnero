@@ -19,6 +19,9 @@ const STATE_TEXT = { free: 'Libre', taken: 'Ocupado', past: 'Ya pasó' };
 
 let eventSequence = 0;
 
+// Cuánto se espera, como mucho, el aviso en vivo de un cambio hecho desde el asistente.
+const OWN_EVENT_WAIT_MS = 10_000;
+
 function LiveBadge({ status }) {
   return (
     <p className={`live live--${status}`} role="status">
@@ -64,6 +67,8 @@ export default function Business() {
 
   const requestCounter = useRef(0);
   const pendingSlot = useRef(null);
+  // Horarios que tocó el asistente: el próximo aviso en vivo de cada uno es propio y no se anuncia.
+  const assistantSlots = useRef(new Set());
   const noticeRef = useRef(null);
   const focusNotice = useRef(false);
 
@@ -125,6 +130,8 @@ export default function Business() {
   const change = state.lastChange;
   useEffect(() => {
     if (!change || change.startsAt === pendingSlot.current) return;
+    // delete devuelve true si estaba: ese aviso es del asistente y se consume acá.
+    if (assistantSlots.current.delete(change.startsAt)) return;
     if (change.kind === 'slot.booked') {
       if (change.time === selected) {
         setSelected(null);
@@ -212,6 +219,39 @@ export default function Business() {
     setNotice({ tone: 'ok', text: `Turno reservado: ${formatDayLong(booking.day)} a las ${booking.time}.` });
   }
 
+  /**
+   * El asistente está por reservar, cancelar o cambiar. Sus avisos en vivo pueden
+   * llegar antes o después de la respuesta de la API: cada horario se ignora hasta
+   * que llega su aviso. Si falló, no llega ninguno y se sueltan enseguida.
+   */
+  function onAssistantConfirmStart(proposal) {
+    const starts = [proposal.startsAt, proposal.from?.startsAt].filter(Boolean);
+    for (const startsAt of starts) assistantSlots.current.add(startsAt);
+    const release = () => {
+      for (const startsAt of starts) assistantSlots.current.delete(startsAt);
+    };
+    return (ok) => {
+      if (ok) setTimeout(release, OWN_EVENT_WAIT_MS);
+      else release();
+    };
+  }
+
+  function onAssistantCancelled(booking) {
+    if (booking.day === day) dispatch({ type: 'cancelled', startsAt: booking.startsAt, now: Date.now() });
+    setNotice({
+      tone: 'ok',
+      text: `Turno cancelado: ${formatDayLong(booking.day)} a las ${booking.time} volvió a quedar libre.`,
+    });
+  }
+
+  function onAssistantRescheduled({ booking }) {
+    // Se muestra el día del turno nuevo; si es el que está a la vista, se recarga para ver los dos cambios.
+    if (booking.day === day) loadRef.current();
+    else setParams({ dia: booking.day }, { replace: true });
+    setSelected(null);
+    setNotice({ tone: 'ok', text: `Turno cambiado: ${formatDayLong(booking.day)} a las ${booking.time}.` });
+  }
+
   async function cancel() {
     if (!mine || busy) return;
     const slot = mine;
@@ -259,6 +299,9 @@ export default function Business() {
       user={user}
       lifted={Boolean(selectedSlot)}
       onBooked={onAssistantBooked}
+      onCancelled={onAssistantCancelled}
+      onRescheduled={onAssistantRescheduled}
+      onConfirmStart={onAssistantConfirmStart}
     />
   );
 

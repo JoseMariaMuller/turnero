@@ -37,3 +37,34 @@ export function verifyEmail({ name, link, ttlMinutes }) {
     ].join('\n'),
   };
 }
+
+const signOff = (link) => (link ? ['', `Para ver o cancelar tus turnos: ${link}`] : []);
+
+/** Confirmación al reservar; con `previous`, avisa que el turno cambió de horario. */
+export function bookingConfirmedEmail({ name, businessName, when, previous = null, link = null }) {
+  return {
+    subject: previous ? `Tu turno en ${businessName} cambió` : `Turno confirmado en ${businessName}`,
+    text: [
+      `Hola, ${name}:`,
+      '',
+      previous
+        ? `Tu turno en ${businessName} pasó del ${previous} al ${when}.`
+        : `Tu turno en ${businessName} quedó reservado para el ${when}.`,
+      'Si no podés ir, cancelalo así otra persona puede usar el horario.',
+      ...signOff(link),
+    ].join('\n'),
+  };
+}
+
+export function bookingReminderEmail({ name, businessName, when, link = null }) {
+  return {
+    subject: `Recordatorio: tu turno en ${businessName}`,
+    text: [
+      `Hola, ${name}:`,
+      '',
+      `Te recordamos tu turno en ${businessName}: ${when}.`,
+      'Si no podés ir, cancelalo así otra persona puede usar el horario.',
+      ...signOff(link),
+    ].join('\n'),
+  };
+}

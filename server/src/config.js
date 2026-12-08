@@ -46,6 +46,14 @@ const envSchema = z.object({
   SMTP_SECURE: flag,
   SMTP_USER: z.string().min(1).optional(),
   SMTP_PASS: z.string().min(1).optional(),
+  // Mails de turnos: confirmación al reservar o cambiar, y recordatorio antes del turno.
+  // verified: solo a emails confirmados (por defecto); all: a todos; off: ninguno.
+  BOOKING_EMAILS: z.enum(['off', 'verified', 'all']).default('verified'),
+  REMINDER_HOURS_BEFORE: int(1, 72, 24),
+  // Cada cuánto se buscan recordatorios para mandar; 0 lo apaga (por ejemplo, si los dispara un cron externo).
+  REMINDER_CHECK_MINUTES: int(0, 1440, 15),
+  // Si está, POST /api/internal/reminders con "Authorization: Bearer <CRON_SECRET>" manda los pendientes.
+  CRON_SECRET: z.string().min(32, 'CRON_SECRET tiene que tener al menos 32 caracteres').optional(),
   RESET_TOKEN_TTL_MINUTES: int(5, 1440, 30),
   VERIFY_TOKEN_TTL_HOURS: int(1, 168, 48),
   RATE_LIMIT_RECOVERY_MAX: int(1, 100000, 10),
@@ -155,6 +163,12 @@ export function loadConfig(env = process.env) {
           : null,
       resetTtlMs: e.RESET_TOKEN_TTL_MINUTES * 60 * 1000,
       verifyTtlMs: e.VERIFY_TOKEN_TTL_HOURS * 60 * 60 * 1000,
+    }),
+    notifications: Object.freeze({
+      bookingEmails: e.BOOKING_EMAILS,
+      reminderHoursBefore: e.REMINDER_HOURS_BEFORE,
+      reminderCheckMs: e.REMINDER_CHECK_MINUTES * 60 * 1000,
+      cronSecret: e.CRON_SECRET ?? null,
     }),
     rateLimit: Object.freeze({
       global: e.RATE_LIMIT_GLOBAL_MAX,

@@ -1,39 +1,75 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
-import { addMessage, historyForApi, loadChat, MAX_TEXT, patchMessage, saveChat, validProposal } from '../lib/chat.js';
+import {
+  addMessage,
+  historyForApi,
+  loadChat,
+  MAX_TEXT,
+  patchMessage,
+  proposalKind,
+  saveChat,
+  validProposal,
+} from '../lib/chat.js';
 import { formatDayLong } from '../lib/format.js';
 
 const GREETING =
-  'Preguntame por precios, horarios libres o cómo llegar. También te puedo dejar un turno listo para confirmar.';
+  'Preguntame por precios, horarios libres o cómo llegar. También te puedo dejar un turno listo para confirmar, o cancelar o cambiar uno tuyo.';
 
-/** Página a la que vuelve quien ingresa desde la tarjeta: el horario propuesto queda elegido en la agenda. */
-const loginPathFor = (slug, proposal) =>
-  `/ingresar?volver=${encodeURIComponent(`/n/${slug}?dia=${proposal.day}&hora=${proposal.time}`)}`;
+/** Textos de la tarjeta según lo que propone el asistente. */
+const CARD_TEXT = {
+  book: { label: 'Turno para confirmar', action: 'Confirmar turno', busy: 'Reservando', done: 'Turno reservado.' },
+  cancel: { label: 'Turno para cancelar', action: 'Cancelar turno', busy: 'Cancelando', done: 'Turno cancelado.' },
+  reschedule: { label: 'Cambio de turno', action: 'Confirmar cambio', busy: 'Cambiando', done: 'Turno cambiado.' },
+};
 
-/** Texto de error para la tarjeta, según lo que respondió POST /api/bookings. */
+/**
+ * Página a la que vuelve quien ingresa desde la tarjeta. Al reservar, el
+ * horario propuesto queda elegido en la agenda; al cancelar o cambiar, vuelve
+ * al negocio y se lo pide de nuevo al asistente, ya con la sesión iniciada.
+ */
+function loginPathFor(slug, proposal) {
+  const back = proposalKind(proposal) === 'book' ? `/n/${slug}?dia=${proposal.day}&hora=${proposal.time}` : `/n/${slug}`;
+  return `/ingresar?volver=${encodeURIComponent(back)}`;
+}
+
+/** Texto de error para la tarjeta, según lo que respondió la API de turnos. */
 function bookingErrorText(error, proposal) {
   if (error.code === 'SLOT_TAKEN') return `Alguien reservó las ${proposal.time} recién. Pedime otro horario.`;
   if (error.code === 'ALREADY_BOOKED_THAT_DAY') return 'Ya tenés un turno ese día en este negocio.';
   return `${error.message}.`;
 }
 
+/** Pedido a la API de turnos que confirma la propuesta. */
+function confirmRequest(proposal) {
+  const kind = proposalKind(proposal);
+  if (kind === 'cancel') return api(`/bookings/${proposal.bookingId}`, { method: 'DELETE' });
+  if (kind === 'reschedule') {
+    return api(`/bookings/${proposal.bookingId}/reschedule`, { method: 'POST', body: { startsAt: proposal.startsAt } });
+  }
+  return api('/bookings', { method: 'POST', body: { businessId: proposal.businessId, startsAt: proposal.startsAt } });
+}
+
 function ProposalCard({ slug, message, user, onConfirm }) {
   const { proposal, booking } = message;
+  const kind = proposalKind(proposal);
+  const copy = CARD_TEXT[kind];
   const when = `${formatDayLong(proposal.day)}, ${proposal.time}`;
+  const before = kind === 'reschedule' ? `Antes: ${formatDayLong(proposal.from.day)}, ${proposal.from.time}` : null;
 
   if (booking?.status === 'done') {
     return (
       <div className="proposal proposal--done">
         <p className="proposal__when">{when}</p>
-        <p>Turno reservado.</p>
+        <p>{copy.done}</p>
       </div>
     );
   }
 
   return (
     <div className="proposal">
-      <p className="proposal__label">Turno para confirmar</p>
+      <p className="proposal__label">{copy.label}</p>
+      {before && <p className="proposal__before">{before}</p>}
       <p className="proposal__when">{when}</p>
       {booking?.status === 'error' && (
         <p className="proposal__error" role="alert">
@@ -47,7 +83,7 @@ function ProposalCard({ slug, message, user, onConfirm }) {
           onClick={() => onConfirm(message)}
           disabled={booking?.status === 'busy'}
         >
-          {booking?.status === 'busy' ? 'Reservando' : 'Confirmar turno'}
+          {booking?.status === 'busy' ? copy.busy : copy.action}
         </button>
       ) : (
         <Link className="btn" to={loginPathFor(slug, proposal)}>
@@ -60,17 +96,31 @@ function ProposalCard({ slug, message, user, onConfirm }) {
 
 /**
  * Chat con el asistente del negocio. Si el servidor no tiene el asistente
- * configurado, no muestra nada. El modelo solo propone turnos: la reserva la
- * hace el cliente con "Confirmar turno", por la misma API que la agenda.
+ * configurado, no muestra nada. El modelo solo propone: reservar, cancelar o
+ * cambiar lo confirma el cliente con el botón de la tarjeta, por la misma API
+ * que la agenda. Con sesión iniciada, el chat manda el token para que el
+ * asistente pueda ver los turnos de esa persona.
  *
  * @param {{
  *   slug: string,
  *   user: object | null,
  *   lifted?: boolean,
  *   onBooked: (booking: object) => void,
- * }} props
+ *   onCancelled: (booking: object) => void,
+ *   onRescheduled: (change: { booking: object, previous: object }) => void,
+ *   onConfirmStart?: (proposal: object) => ((ok: boolean) => void),
+ * }} props onConfirmStart: avisa qué se está por confirmar (la agenda ignora sus propios
+ *   avisos en vivo); devuelve la función que lo da por terminado, bien o mal.
  */
-export default function Assistant({ slug, user, lifted = false, onBooked }) {
+export default function Assistant({
+  slug,
+  user,
+  lifted = false,
+  onBooked,
+  onCancelled,
+  onRescheduled,
+  onConfirmStart = () => () => {},
+}) {
   const navigate = useNavigate();
   const panelId = useId();
   const titleId = useId();
@@ -122,7 +172,6 @@ export default function Assistant({ slug, user, lifted = false, onBooked }) {
     try {
       const data = await api('/chat', {
         method: 'POST',
-        auth: false,
         body: { businessSlug: slug, messages: historyForApi(history) },
       });
       const proposal = validProposal(data.proposal) ? data.proposal : undefined;
@@ -154,13 +203,16 @@ export default function Assistant({ slug, user, lifted = false, onBooked }) {
   async function confirm(message) {
     const { id, proposal } = message;
     setMessages((current) => patchMessage(current, id, { booking: { status: 'busy' } }));
+    const done = onConfirmStart(proposal);
+    let ok = false;
     try {
-      const { booking } = await api('/bookings', {
-        method: 'POST',
-        body: { businessId: proposal.businessId, startsAt: proposal.startsAt },
-      });
+      const result = await confirmRequest(proposal);
+      ok = true;
       setMessages((current) => patchMessage(current, id, { booking: { status: 'done' } }));
-      onBooked(booking);
+      const kind = proposalKind(proposal);
+      if (kind === 'cancel') onCancelled(result.booking);
+      else if (kind === 'reschedule') onRescheduled(result);
+      else onBooked(result.booking);
     } catch (err) {
       if (err.status === 401) {
         navigate(loginPathFor(slug, proposal));
@@ -169,6 +221,8 @@ export default function Assistant({ slug, user, lifted = false, onBooked }) {
       setMessages((current) =>
         patchMessage(current, id, { booking: { status: 'error', text: bookingErrorText(err, proposal) } }),
       );
+    } finally {
+      done(ok);
     }
   }
 

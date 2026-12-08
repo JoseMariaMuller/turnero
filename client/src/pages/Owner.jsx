@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import DayPicker from '../components/DayPicker.jsx';
-import { ConfirmButton, Field, fieldErrors, RequireAuth, useTitle } from '../components/ui.jsx';
+import { useEffect, useState } from 'react';
+import { Field, fieldErrors, RequireAuth, useTitle } from '../components/ui.jsx';
 import { api } from '../lib/api.js';
-import { formatDayLong, formatDuration, timeToMinutes } from '../lib/format.js';
-import { subscribeToBusiness } from '../lib/realtime.js';
+import { formatDuration, timeToMinutes } from '../lib/format.js';
+import AssistantStats from './owner/AssistantStats.jsx';
+import DayAgenda from './owner/DayAgenda.jsx';
+import WeekView from './owner/WeekView.jsx';
 
 const CATEGORIES = ['Barbería', 'Peluquería', 'Consultorio', 'Estética', 'Cancha', 'Taller', 'Otro'];
 const DURATIONS = [15, 20, 30, 40, 45, 60, 90, 120];
@@ -148,118 +148,38 @@ function NewBusinessForm({ onCreated }) {
   );
 }
 
-function Agenda({ business }) {
+/** Agenda del negocio, por día (con bloqueos) o por semana. */
+function BusinessAgenda({ business }) {
+  const [view, setView] = useState('day');
   const [day, setDay] = useState(null);
-  const [state, setState] = useState({ status: 'loading', data: null, error: null });
-  const [notice, setNotice] = useState(null);
-  const [busyId, setBusyId] = useState(null);
-  const counter = useRef(0);
 
-  const load = useCallback(async () => {
-    counter.current += 1;
-    const id = counter.current;
-    try {
-      const data = await api(`/businesses/${business.id}/bookings${day ? `?date=${day}` : ''}`);
-      if (id === counter.current) setState({ status: 'ready', data, error: null });
-    } catch (error) {
-      if (id === counter.current) setState({ status: 'error', data: null, error });
-    }
-  }, [business.id, day]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const loadRef = useRef(load);
-  useEffect(() => {
-    loadRef.current = load;
-  }, [load]);
-
-  // La agenda también se actualiza sola cuando alguien reserva o cancela.
-  useEffect(
-    () =>
-      subscribeToBusiness(business.id, {
-        onEvent: () => loadRef.current(),
-        onStatus: (status) => {
-          if (status === 'live') loadRef.current();
-        },
-      }),
-    [business.id],
-  );
-
-  async function cancel(booking) {
-    setBusyId(booking.id);
-    try {
-      await api(`/bookings/${booking.id}`, { method: 'DELETE' });
-      setNotice({ tone: 'ok', text: `Turno de las ${booking.time} cancelado. El horario quedó libre.` });
-    } catch (error) {
-      setNotice({ tone: 'alert', text: `${error.message}.` });
-    } finally {
-      setBusyId(null);
-      load();
-    }
+  function openDay(nextDay) {
+    setDay(nextDay);
+    setView('day');
   }
-
-  if (state.status === 'error') {
-    return (
-      <p className="notice notice--alert" role="alert">
-        No pudimos cargar la agenda. {state.error.message}.
-      </p>
-    );
-  }
-  if (!state.data) return <div className="board__skeleton" aria-busy="true" />;
-
-  const { data } = state;
-  const link = `${window.location.origin}/n/${business.slug}`;
 
   return (
     <>
-      <p className="share">
-        Link para tus clientes: <Link to={`/n/${business.slug}`}>{link}</Link>
-      </p>
-      <DayPicker
-        today={data.today}
-        lastDay={data.lastDay}
-        selected={data.day}
-        schedule={business.schedule}
-        onSelect={setDay}
-        label="Día de la agenda"
-      />
-      <div className="notice-slot">
-        {notice && (
-          <p className={`notice notice--${notice.tone}`} role={notice.tone === 'alert' ? 'alert' : 'status'}>
-            {notice.text}
-          </p>
-        )}
+      <div className="tabs" role="group" aria-label="Ver la agenda">
+        {[
+          ['day', 'Día'],
+          ['week', 'Semana'],
+        ].map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className="btn btn--quiet btn--small"
+            aria-pressed={view === value}
+            onClick={() => setView(value)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
-      <h3 className="board__day" aria-live="polite">
-        {formatDayLong(data.day)}:{' '}
-        {data.bookings.length === 1 ? '1 turno reservado' : `${data.bookings.length} turnos reservados`}
-      </h3>
-      {data.bookings.length === 0 ? (
-        <p className="board__empty">Nadie reservó este día todavía.</p>
+      {view === 'day' ? (
+        <DayAgenda business={business} day={day} onDayChange={setDay} />
       ) : (
-        <ul className="rows">
-          {data.bookings.map((booking) => (
-            <li key={booking.id}>
-              <div className="row__main">
-                <span className="row__time">{booking.time}</span>
-                <div>
-                  <p className="row__title">{booking.customer?.name ?? 'Cuenta eliminada'}</p>
-                  {booking.customer && <p className="muted">{booking.customer.email}</p>}
-                </div>
-              </div>
-              <ConfirmButton
-                label="Cancelar turno"
-                question={`¿Cancelar el turno de las ${booking.time}?`}
-                confirmLabel="Sí, cancelar turno"
-                cancelLabel="No, conservarlo"
-                onConfirm={() => cancel(booking)}
-                busy={busyId === booking.id}
-              />
-            </li>
-          ))}
-        </ul>
+        <WeekView business={business} onOpenDay={openDay} />
       )}
     </>
   );
@@ -324,7 +244,11 @@ function Panel() {
       )}
       <section className="block" aria-labelledby="agenda-titulo">
         <h2 id="agenda-titulo">Agenda de {current.name}</h2>
-        <Agenda key={current.id} business={current} />
+        <BusinessAgenda key={current.id} business={current} />
+      </section>
+      <section className="block" aria-labelledby="asistente-titulo">
+        <h2 id="asistente-titulo">Conversaciones con el asistente</h2>
+        <AssistantStats key={current.id} business={current} />
       </section>
       <details className="disclosure">
         <summary>Agregar otro negocio</summary>
