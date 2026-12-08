@@ -51,9 +51,8 @@ function Logo() {
       <path
         d="M4 0h36a4 4 0 0 1 4 4v8a5 5 0 0 0 0 10v8a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4v-8a5 5 0 0 0 0-10V4a4 4 0 0 1 4-4z"
         fill="#FFD84A"
-        className="logo__bg"
       />
-      <path d="M12 9h20v5h-7v12h-6V14h-7z" fill="#12142B" className="logo__t" />
+      <path d="M12 9h20v5h-7v12h-6V14h-7z" fill="#12142B" />
     </svg>
   );
 }

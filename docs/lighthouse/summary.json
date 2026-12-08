@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-07T22:58:01.604Z",
+  "date": "2026-12-08T00:08:55.241Z",
   "runsPerPage": 3,
   "minimum": 95,
   "results": [
@@ -16,7 +16,7 @@
       "metrics": {
         "fcpMs": 756,
         "lcpMs": 756,
-        "tbtMs": 15,
+        "tbtMs": 14,
         "cls": 0
       },
       "failedAudits": []
@@ -32,9 +32,9 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 756,
-        "lcpMs": 2444,
-        "tbtMs": 24,
+        "fcpMs": 755,
+        "lcpMs": 2445,
+        "tbtMs": 12,
         "cls": 0
       },
       "failedAudits": []
@@ -52,7 +52,7 @@
       "metrics": {
         "fcpMs": 754,
         "lcpMs": 754,
-        "tbtMs": 14,
+        "tbtMs": 12,
         "cls": 0
       },
       "failedAudits": []
@@ -68,9 +68,9 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 754,
-        "lcpMs": 754,
-        "tbtMs": 14,
+        "fcpMs": 755,
+        "lcpMs": 755,
+        "tbtMs": 38,
         "cls": 0
       },
       "failedAudits": []
@@ -86,8 +86,8 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 207,
-        "lcpMs": 207,
+        "fcpMs": 208,
+        "lcpMs": 208,
         "tbtMs": 0,
         "cls": 0
       },
@@ -104,8 +104,8 @@
         "seo": 100
       },
       "metrics": {
-        "fcpMs": 205,
-        "lcpMs": 541,
+        "fcpMs": 207,
+        "lcpMs": 542,
         "tbtMs": 0,
         "cls": 0
       },
