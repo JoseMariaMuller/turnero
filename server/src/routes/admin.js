@@ -2,11 +2,15 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { AppError, notFound } from '../lib/errors.js';
 import { idParams, validate } from '../middleware/validate.js';
+import { Booking, toPublicBooking } from '../models/Booking.js';
 import { Business, toPublicBusiness } from '../models/Business.js';
 import { ROLES, User } from '../models/User.js';
 
 const roleBody = z.strictObject({ role: z.enum(ROLES) });
 const activeBody = z.strictObject({ active: z.boolean() });
+const bookingsQuery = z.strictObject({ status: z.enum(['confirmed', 'cancelled']).optional() });
+
+const person = (user) => (user ? { id: user._id.toString(), name: user.name, email: user.email } : null);
 
 export function adminRoutes({ authenticate, requireRole, tokens, hub = null }) {
   const router = Router();
@@ -14,7 +18,7 @@ export function adminRoutes({ authenticate, requireRole, tokens, hub = null }) {
 
   router.get('/users', async (_req, res) => {
     const users = await User.find().sort({ createdAt: -1 }).limit(200);
-    res.json({ users: users.map((user) => user.toPublic()) });
+    res.json({ users: users.map((user) => ({ ...user.toPublic(), createdAt: user.createdAt.toISOString() })) });
   });
 
   router.patch('/users/:id/role', validate({ params: idParams, body: roleBody }), async (req, res) => {
@@ -23,19 +27,45 @@ export function adminRoutes({ authenticate, requireRole, tokens, hub = null }) {
     }
     const user = await User.findByIdAndUpdate(
       req.valid.params.id,
-      { $set: { role: req.valid.body.role } },
+      { $set: { role: req.valid.body.role }, $inc: { sessionVersion: 1 } },
       { returnDocument: 'after', runValidators: true },
     );
     if (!user) throw notFound('Esa cuenta no existe');
-    // El rol viaja dentro del access token: se cierran las sesiones para que el cambio rija al renovar.
+    // Subir la versión corta en el acto los access tokens emitidos; revocar los refresh obliga a ingresar de nuevo.
     await tokens.revokeAllForUser(user._id);
     res.json({ user: user.toPublic() });
   });
 
-  /** Todos los negocios, incluidos los dados de baja. */
+  /** Todos los negocios, incluidos los dados de baja, con la cuenta que los administra. */
   router.get('/businesses', async (_req, res) => {
-    const businesses = await Business.find().sort({ createdAt: -1 }).limit(200).lean();
-    res.json({ businesses: businesses.map(toPublicBusiness) });
+    const businesses = await Business.find().sort({ createdAt: -1 }).limit(200).populate('owner', 'name email').lean();
+    res.json({
+      businesses: businesses.map((business) => ({
+        ...toPublicBusiness(business),
+        owner: person(business.owner),
+        createdAt: business.createdAt.toISOString(),
+      })),
+    });
+  });
+
+  /** Los últimos turnos de todos los negocios, con quién reservó. Sirve para investigar un abuso. */
+  router.get('/bookings', validate({ query: bookingsQuery }), async (req, res) => {
+    const { status } = req.valid.query;
+    const bookings = await Booking.find(status ? { status } : {})
+      .sort({ startsAt: -1 })
+      .limit(200)
+      .populate('business', 'name slug')
+      .populate('user', 'name email')
+      .lean();
+    res.json({
+      bookings: bookings.map((booking) => ({
+        ...toPublicBooking(booking),
+        business: booking.business
+          ? { id: booking.business._id.toString(), name: booking.business.name, slug: booking.business.slug }
+          : null,
+        customer: person(booking.user),
+      })),
+    });
   });
 
   /**

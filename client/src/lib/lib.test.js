@@ -334,3 +334,126 @@ describe('sesión', () => {
     await expect(session.logout()).resolves.toBeUndefined();
   });
 });
+
+describe('panel de administración', () => {
+  it('la búsqueda ignora mayúsculas y acentos, y vacía muestra todo', async () => {
+    const { matches, countLabel } = await import('../pages/Admin.jsx');
+    expect(matches('', 'lo que sea')).toBe(true);
+    expect(matches('   ', undefined)).toBe(true);
+    expect(matches('BARBERIA', 'Barbería El Gallo')).toBe(true);
+    expect(matches('gállo', 'Barbería El Gallo')).toBe(true);
+    expect(matches('ana@', 'Ana', 'ana@test.dev')).toBe(true);
+    expect(matches('cancha', 'Barbería El Gallo', null, undefined)).toBe(false);
+    expect(countLabel(1, 'negocio', 'negocios')).toBe('1 negocio');
+    expect(countLabel(0, 'negocio', 'negocios')).toBe('0 negocios');
+    expect(countLabel(12, 'cuenta', 'cuentas')).toBe('12 cuentas');
+  });
+
+  it('la fecha de alta no depende de la zona horaria del navegador', async () => {
+    const { formatInstantDay } = await import('./format.js');
+    expect(formatInstantDay('2026-11-10T02:30:00.000Z')).toBe('10 de noviembre de 2026');
+    expect(formatInstantDay('2026-01-01T00:00:00.000Z')).toBe('1 de enero de 2026');
+  });
+});
+
+describe('links por email', () => {
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const user = { id: 'u1', name: 'Ana', email: 'ana@test.dev', role: 'customer', emailVerified: false };
+
+  beforeEach(() => {
+    session.resetSessionForTests();
+    localStorage.clear();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('elegir una contraseña nueva cierra la sesión de esta pestaña y no manda el access token', async () => {
+    const calls = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, init) => {
+        calls.push([url, init.headers.Authorization, init.body]);
+        if (url === '/api/auth/login') return json(200, { user, accessToken: 'token-1' });
+        return new Response(null, { status: 204 });
+      }),
+    );
+    await session.login({ email: user.email, password: 'x' });
+    await session.resetPassword({ token: 'tok', password: 'clave-nueva-123' });
+    expect(session.getUser()).toBeNull();
+    expect(session.hasSessionHint()).toBe(false);
+    expect(calls.at(-1)).toEqual(['/api/auth/password/reset', undefined, '{"token":"tok","password":"clave-nueva-123"}']);
+  });
+
+  it('confirmar el email actualiza la cuenta en pantalla, con o sin sesión', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => (url === '/api/auth/login' ? json(200, { user, accessToken: 't' }) : new Response(null, { status: 204 }))),
+    );
+    await session.verifyEmail('tok');
+    expect(session.getUser()).toBeNull();
+
+    await session.login({ email: user.email, password: 'x' });
+    const listener = vi.fn();
+    session.subscribeSession(listener);
+    await session.verifyEmail('tok');
+    expect(session.getUser()).toEqual({ ...user, emailVerified: true });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('pedir el link devuelve el mensaje del servidor; reenviar la verificación usa la sesión', async () => {
+    const calls = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, init) => {
+        calls.push([url, init.headers.Authorization]);
+        if (url === '/api/auth/login') return json(200, { user, accessToken: 'token-1' });
+        if (url === '/api/auth/password/forgot') return json(202, { message: 'Si hay una cuenta' });
+        return json(202, { sent: true });
+      }),
+    );
+    expect(await session.requestPasswordReset('ana@test.dev')).toEqual({ message: 'Si hay una cuenta' });
+    await session.login({ email: user.email, password: 'x' });
+    expect(await session.resendVerification()).toEqual({ sent: true });
+    expect(calls.at(-1)).toEqual(['/api/auth/email/verification', 'Bearer token-1']);
+  });
+});
+
+describe('sesión revocada', () => {
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const user = { id: 'u1', name: 'Ana', email: 'ana@test.dev', role: 'customer', emailVerified: true };
+  const revoked = () => json(401, { error: { code: 'SESSION_REVOKED', message: 'La sesión se cerró' } });
+
+  beforeEach(() => {
+    session.resetSessionForTests();
+    localStorage.clear();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('si otro dispositivo cerró sesión, renueva con la cookie y reintenta', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, init) => {
+        if (url === '/api/auth/login') return json(200, { user, accessToken: 'viejo' });
+        if (url === '/api/auth/refresh') return json(200, { user, accessToken: 'nuevo' });
+        return init.headers.Authorization === 'Bearer viejo' ? revoked() : json(200, { bookings: [] });
+      }),
+    );
+    await session.login({ email: user.email, password: 'x' });
+    expect(await session.api('/bookings/mine')).toEqual({ bookings: [] });
+    expect(session.getUser()).toEqual(user);
+  });
+
+  it('si la cookie tampoco sirve, la pestaña queda sin sesión', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, init) => {
+        if (url === '/api/auth/login') return json(200, { user, accessToken: 'viejo' });
+        if (url === '/api/auth/refresh') return json(401, { error: { code: 'INVALID_SESSION', message: 'venció' } });
+        return init.headers.Authorization ? revoked() : json(401, { error: { code: 'UNAUTHORIZED', message: 'Necesitás iniciar sesión' } });
+      }),
+    );
+    await session.login({ email: user.email, password: 'x' });
+    await expect(session.api('/bookings/mine')).rejects.toMatchObject({ status: 401, code: 'UNAUTHORIZED' });
+    expect(session.getUser()).toBeNull();
+    expect(session.hasSessionHint()).toBe(false);
+  });
+});

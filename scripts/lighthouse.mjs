@@ -43,7 +43,16 @@ async function waitForServer() {
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
 const server = spawn(process.execPath, ['server/scripts/memory-server.js'], {
-  env: { ...process.env, PORT: String(PORT), LOG_LEVEL: 'warn', RATE_LIMIT_GLOBAL_MAX: '100000' },
+  env: {
+    ...process.env,
+    PORT: String(PORT),
+    LOG_LEVEL: 'warn',
+    RATE_LIMIT_GLOBAL_MAX: '100000',
+    // Asistente prendido, como en producción: se mide la página con el botón del chat.
+    // La página no llama a Gemini hasta que alguien escribe, así que alcanza con una clave ficticia.
+    GEMINI_API_KEY: 'clave-ficticia-lighthouse',
+    GEMINI_API_URL: 'http://127.0.0.1:9/v1/interactions',
+  },
   stdio: ['ignore', 'ignore', 'inherit'],
 });
 

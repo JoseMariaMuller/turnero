@@ -1,18 +1,49 @@
-import { Component, lazy, Suspense, useEffect, useRef } from 'react';
-import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Component, Suspense, useEffect, useRef } from 'react';
+import { Link, matchPath, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
+import { lazyRoute } from './lib/lazyRoute.js';
 import Home from './pages/Home.jsx';
 // El panel de Ingresar y Crear cuenta viaja acá (1 kB): como archivo aparte suma un pedido de red y atrasa el LCP en celular.
 import './components/AuthPanel.jsx';
 
 // La portada viaja en el paquete inicial; el resto se descarga al navegar.
-const Business = lazy(() => import('./pages/Business.jsx'));
-const Login = lazy(() => import('./pages/Login.jsx'));
-const Register = lazy(() => import('./pages/Register.jsx'));
-const MyBookings = lazy(() => import('./pages/MyBookings.jsx'));
-const Account = lazy(() => import('./pages/Account.jsx'));
-const Owner = lazy(() => import('./pages/Owner.jsx'));
-const NotFound = lazy(() => import('./pages/NotFound.jsx'));
+const Business = lazyRoute(() => import('./pages/Business.jsx'));
+const Login = lazyRoute(() => import('./pages/Login.jsx'));
+const Register = lazyRoute(() => import('./pages/Register.jsx'));
+const MyBookings = lazyRoute(() => import('./pages/MyBookings.jsx'));
+const Account = lazyRoute(() => import('./pages/Account.jsx'));
+const Owner = lazyRoute(() => import('./pages/Owner.jsx'));
+const Admin = lazyRoute(() => import('./pages/Admin.jsx'));
+const NotFound = lazyRoute(() => import('./pages/NotFound.jsx'));
+// Las tres pantallas de los links por email viajan en un solo archivo.
+const recovery = (name) =>
+  lazyRoute(() => import('./pages/Recovery.jsx').then((module) => ({ default: module[name] })));
+const Forgot = recovery('Forgot');
+const Reset = recovery('Reset');
+const VerifyEmail = recovery('VerifyEmail');
+
+const SCREENS = [
+  ['/', Home],
+  ['/n/:slug', Business],
+  ['/ingresar', Login],
+  ['/crear-cuenta', Register],
+  ['/olvide-mi-clave', Forgot],
+  ['/restablecer', Reset],
+  ['/verificar-email', VerifyEmail],
+  ['/mis-turnos', MyBookings],
+  ['/mi-negocio', Owner],
+  ['/admin', Admin],
+  ['/mi-cuenta', Account],
+];
+
+/**
+ * Descarga el archivo de la pantalla que corresponde a una dirección. Se llama
+ * antes del primer dibujado para que esa pantalla no pase por el estado de carga.
+ */
+export function preloadScreen(pathname) {
+  const [, Screen] = SCREENS.find(([path]) => matchPath({ path, end: true }, pathname)) ?? [null, NotFound];
+  return Screen.preload?.() ?? Promise.resolve();
+}
 
 function Logo() {
   return (
@@ -55,7 +86,8 @@ class ErrorBoundary extends Component {
   }
 }
 
-function Header() {
+/** En la portada el encabezado toma la paleta clara de esa página (home.css). */
+function Header({ light = false }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -65,7 +97,7 @@ function Header() {
   }
 
   return (
-    <header className="top">
+    <header className={`top${light ? ' top--claro' : ''}`}>
       <div className="wrap top__bar">
         <Link to="/" className="brand">
           <Logo />
@@ -77,6 +109,7 @@ function Header() {
           </NavLink>
           {user && <NavLink to="/mis-turnos">Mis turnos</NavLink>}
           {user && user.role !== 'customer' && <NavLink to="/mi-negocio">Mi negocio</NavLink>}
+          {user?.role === 'admin' && <NavLink to="/admin">Administración</NavLink>}
           {user && <NavLink to="/mi-cuenta">Mi cuenta</NavLink>}
           {user ? (
             <button type="button" onClick={leave}>
@@ -98,6 +131,7 @@ export default function App() {
   const { pathname } = useLocation();
   const mainRef = useRef(null);
   const lastPath = useRef(pathname);
+  const isHome = pathname === '/';
 
   // Al cambiar de pantalla el foco va al contenido: quien navega con teclado o
   // lector de pantalla no queda parado en el menú de la pantalla anterior.
@@ -113,24 +147,20 @@ export default function App() {
       <a className="skip" href="#contenido">
         Saltar al contenido
       </a>
-      <Header />
+      <Header light={isHome} />
       <main id="contenido" ref={mainRef} tabIndex={-1} className="page-main">
         <ErrorBoundary resetKey={pathname}>
           <Suspense fallback={<div className="wrap page" aria-busy="true" />}>
             <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/n/:slug" element={<Business />} />
-              <Route path="/ingresar" element={<Login />} />
-              <Route path="/crear-cuenta" element={<Register />} />
-              <Route path="/mis-turnos" element={<MyBookings />} />
-              <Route path="/mi-negocio" element={<Owner />} />
-              <Route path="/mi-cuenta" element={<Account />} />
+              {SCREENS.map(([path, Screen]) => (
+                <Route key={path} path={path} element={<Screen />} />
+              ))}
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
         </ErrorBoundary>
       </main>
-      <footer className="foot">
+      <footer className={`foot${isHome ? ' foot--claro' : ''}`}>
         <div className="wrap">Turnero Live. Turnos en tiempo real para negocios de barrio.</div>
       </footer>
     </>

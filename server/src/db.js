@@ -1,10 +1,15 @@
 import mongoose from 'mongoose';
+import { ChatUsage } from './models/ChatUsage.js';
 import { Booking } from './models/Booking.js';
 import { Business } from './models/Business.js';
+import { EmailToken } from './models/EmailToken.js';
 import { RefreshToken } from './models/RefreshToken.js';
 import { User } from './models/User.js';
 
 mongoose.set('strictQuery', true);
+// Segunda barrera contra inyección NoSQL: un operador ($gt, $ne...) que llegue dentro de un filtro se
+// trata como valor literal. Las consultas propias que usan operadores los marcan con mongoose.trusted().
+mongoose.set('sanitizeFilter', true);
 // Los índices se crean explícitamente en ensureIndexes(), antes de aceptar tráfico.
 mongoose.set('autoIndex', false);
 
@@ -18,7 +23,7 @@ export async function connectDb(uri, options = {}) {
  * depende del índice único: sin él el servidor no debe arrancar.
  */
 export async function ensureIndexes() {
-  await Promise.all([User, Business, Booking, RefreshToken].map((model) => model.createIndexes()));
+  await Promise.all([User, Business, Booking, RefreshToken, EmailToken, ChatUsage].map((model) => model.createIndexes()));
 }
 
 export async function disconnectDb() {

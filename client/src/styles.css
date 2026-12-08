@@ -322,295 +322,7 @@ main:focus {
   font-size: var(--t-s);
 }
 
-/* ---------- Portada ---------- */
-
-.hero {
-  background: var(--azul);
-  color: var(--blanco);
-  padding-block: clamp(1.5rem, 5vw, 4rem) clamp(2rem, 6vw, 4.5rem);
-}
-
-.hero :focus-visible {
-  outline-color: var(--amarillo);
-}
-
-.hero__inner {
-  display: grid;
-  gap: clamp(1.5rem, 4vw, 3rem);
-  align-items: center;
-}
-
-@media (min-width: 56rem) {
-  .hero__inner {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  }
-}
-
-/* El titular se mide contra su columna: la línea más larga siempre entra entera. */
-.hero__copy {
-  container-type: inline-size;
-}
-
-.hero h1 {
-  font-size: clamp(1.75rem, 11.4cqi, 4.5rem);
-  font-weight: 800;
-  line-height: 0.94;
-  letter-spacing: -0.035em;
-  text-wrap: initial;
-}
-
-.hero h1 span {
-  display: block;
-}
-
-.hero__lead {
-  max-width: 34rem;
-  margin-top: 1.25rem;
-  font-size: var(--t-l);
-  line-height: 1.35;
-}
-
-.hero__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.5rem;
-  margin-top: 1.75rem;
-}
-
-.hero__actions a:not(.btn) {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  color: var(--blanco);
-  font-weight: 600;
-}
-
-/* ---------- Escena animada ---------- */
-
-.scene {
-  margin: 0;
-}
-
-.scene svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-
-.scene text {
-  font-family: var(--font);
-  text-anchor: middle;
-}
-
-.scene__time {
-  font-stretch: 62%;
-  font-weight: 700;
-  font-size: 38px;
-  fill: var(--tinta);
-}
-
-.scene__label {
-  font-size: 15px;
-  font-weight: 600;
-  fill: var(--tinta);
-}
-
-.scene__initial {
-  font-stretch: 125%;
-  font-weight: 800;
-  font-size: 22px;
-  fill: var(--tinta);
-}
-
-.scene__name {
-  font-size: 15px;
-  font-weight: 600;
-  fill: var(--blanco);
-}
-
-.scene__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  margin-top: 0.75rem;
-  font-size: var(--t-s);
-}
-
-.scene__foot p {
-  flex: 1 1 16rem;
-  max-width: 30rem;
-}
-
-.scene__toggle {
-  min-height: 2.75rem;
-  padding: 0 0.9rem;
-  background: transparent;
-  border: 1.5px solid rgb(255 255 255 / 0.7);
-  border-radius: var(--radius);
-  color: var(--blanco);
-  font-size: var(--t-s);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.scene__toggle:hover {
-  background: rgb(255 255 255 / 0.14);
-}
-
-/*
- * El estado sin animar es el final de la historia (Ana con las 10:30, Leo con
- * las 11:00). Así, con "reducir movimiento" o pausada, la escena sigue contando
- * lo mismo. Solo se animan transform y opacity.
- */
-.scene__ana {
-  transform: translate(135px, 0);
-}
-
-.scene__leo {
-  transform: translate(-158px, 0);
-}
-
-.scene__free {
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .scene--playing .scene__ana {
-    animation: ana 10s cubic-bezier(0.3, 0.7, 0.2, 1) infinite;
-  }
-  .scene--playing .scene__leo {
-    animation: leo 10s cubic-bezier(0.3, 0.7, 0.2, 1) infinite;
-  }
-  .scene--playing .scene__won-a {
-    animation: won-a 10s linear infinite;
-  }
-  .scene--playing .scene__free-a {
-    animation: free-a 10s linear infinite;
-  }
-  .scene--playing .scene__won-l {
-    animation: won-l 10s linear infinite;
-  }
-  .scene--playing .scene__free-l {
-    animation: free-l 10s linear infinite;
-  }
-  .scene--paused * {
-    animation-play-state: paused !important;
-  }
-}
-
-@keyframes ana {
-  0%,
-  10% {
-    transform: translate(0, 0);
-  }
-  27%,
-  92% {
-    transform: translate(135px, 0);
-  }
-  100% {
-    transform: translate(0, 0);
-  }
-}
-
-@keyframes leo {
-  0%,
-  10% {
-    transform: translate(0, 0);
-  }
-  30% {
-    transform: translate(-258px, 0);
-  }
-  32% {
-    transform: translate(-247px, 0);
-  }
-  34% {
-    transform: translate(-266px, 0);
-  }
-  36% {
-    transform: translate(-252px, 0);
-  }
-  38%,
-  41% {
-    transform: translate(-258px, 0);
-  }
-  54%,
-  92% {
-    transform: translate(-158px, 0);
-  }
-  100% {
-    transform: translate(0, 0);
-  }
-}
-
-@keyframes won-a {
-  0%,
-  27% {
-    opacity: 0;
-  }
-  29%,
-  92% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes free-a {
-  0%,
-  27% {
-    opacity: 1;
-  }
-  29%,
-  92% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
-@keyframes won-l {
-  0%,
-  54% {
-    opacity: 0;
-  }
-  56%,
-  92% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes free-l {
-  0%,
-  54% {
-    opacity: 1;
-  }
-  56%,
-  92% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
 /* ---------- Secciones ---------- */
-
-.section {
-  padding-block: clamp(2rem, 5vw, 3.5rem);
-}
-
-.section > .wrap > h2 {
-  font-size: var(--t-xl);
-}
 
 /*
  * El contenido ocupa siempre al menos una pantalla: el pie queda debajo del
@@ -645,75 +357,6 @@ main:focus {
   margin-bottom: 0.25rem;
   font-size: var(--t-s);
   font-weight: 600;
-}
-
-/* Talonario: filas separadas por una línea de puntos, como hojas para arrancar. */
-.stubs {
-  margin-top: 1.25rem;
-  border-top: 2px solid var(--tinta);
-}
-
-.stubs > li {
-  border-bottom: 2px dashed var(--linea);
-}
-
-.stub {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.25rem 1.5rem;
-  padding: 1.1rem 0.25rem;
-  color: var(--tinta);
-  text-decoration: none;
-}
-
-.stub__name {
-  font-stretch: 125%;
-  font-weight: 800;
-  font-size: var(--t-l);
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-}
-
-.stub__meta {
-  grid-column: 1;
-  color: var(--gris);
-}
-
-.stub__go {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  font-weight: 700;
-  color: var(--azul);
-  white-space: nowrap;
-}
-
-a.stub:hover {
-  background: var(--blanco);
-  color: var(--tinta);
-}
-
-a.stub:hover .stub__go {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
-}
-
-.stubs--loading li {
-  height: 5.4rem;
-}
-
-.owner-call {
-  background: var(--amarillo);
-}
-
-.owner-call .wrap {
-  display: grid;
-  gap: 1rem;
-  justify-items: start;
-}
-
-.owner-call p {
-  max-width: 38rem;
 }
 
 .foot {
@@ -1408,6 +1051,65 @@ a.stub:hover .stub__go {
   margin-top: 2.5rem;
 }
 
+/* ---------- Administración ---------- */
+
+/* Etiqueta de estado: un sello chico. El rojo se reserva para lo dado de baja o cancelado. */
+.tag {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border: 1.5px solid var(--tinta);
+  border-radius: 99px;
+  background: var(--blanco);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  font-stretch: 100%;
+  letter-spacing: 0;
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.tag--off {
+  border-color: var(--sello);
+  color: var(--sello);
+}
+
+.admin__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  margin-top: 1rem;
+}
+
+.admin__tools .field {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+}
+
+.admin__count {
+  margin-top: 0.75rem;
+  font-size: var(--t-s);
+}
+
+.admin__tools .admin__count {
+  margin: 0 0 0.7rem;
+}
+
+.admin__side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.9rem;
+  font-size: var(--t-s);
+}
+
+/* Un email largo no ensancha la página en celular. */
+.admin__break {
+  overflow-wrap: anywhere;
+}
+
 .tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1441,6 +1143,207 @@ details.disclosure summary {
   font-size: var(--t-l);
   letter-spacing: -0.02em;
   cursor: pointer;
+}
+
+/* ---------- Asistente ---------- */
+
+.assistant {
+  position: fixed;
+  right: var(--gutter);
+  bottom: 1rem;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.75rem;
+  max-width: calc(100vw - 2 * var(--gutter));
+}
+
+/* Con la barra de reserva abajo, el asistente sube para no taparla (en celular la barra ocupa dos renglones). */
+.assistant--lifted {
+  bottom: 8.5rem;
+}
+
+@media (min-width: 56rem) {
+  .assistant--lifted {
+    bottom: 5.5rem;
+  }
+}
+
+/* Lugar al final de la página para que el botón flotante no tape los últimos horarios. */
+body:has(.assistant) .page {
+  padding-bottom: 5rem;
+}
+
+.assistant__launcher {
+  box-shadow: 0 3px 0 var(--tinta);
+  border-color: var(--tinta);
+}
+
+.assistant__panel {
+  display: flex;
+  flex-direction: column;
+  width: min(24rem, calc(100vw - 2 * var(--gutter)));
+  max-height: min(34rem, calc(100vh - 8rem));
+  border: 2px solid var(--tinta);
+  border-radius: var(--radius);
+  background: var(--papel);
+  box-shadow: 0 6px 0 var(--tinta);
+  overflow: hidden;
+}
+
+.assistant__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0.4rem 0.35rem 1rem;
+  background: var(--azul);
+  color: var(--blanco);
+}
+
+.assistant__head h2 {
+  margin: 0;
+  font-stretch: 125%;
+  font-weight: 800;
+  font-size: var(--t-m);
+}
+
+.assistant__head :focus-visible {
+  outline-color: var(--amarillo);
+}
+
+.assistant__close {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: 0;
+  background: none;
+  color: var(--blanco);
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+
+.assistant__close:hover {
+  color: var(--amarillo);
+}
+
+.assistant__log {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 1rem;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.bubble {
+  max-width: 88%;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--radius);
+  font-size: var(--t-s);
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.bubble--model {
+  align-self: flex-start;
+  border: 1.5px solid var(--linea);
+  background: var(--blanco);
+}
+
+.bubble--user {
+  align-self: flex-end;
+  background: var(--azul);
+  color: var(--blanco);
+}
+
+.proposal {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.7rem;
+  padding: 0.75rem 0.85rem;
+  border: 2px dashed var(--tinta);
+  border-radius: var(--radius);
+  background: var(--amarillo);
+  white-space: normal;
+}
+
+.proposal p {
+  margin: 0;
+}
+
+.proposal__label {
+  font-size: var(--t-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.proposal__when {
+  font-stretch: 125%;
+  font-weight: 800;
+  font-size: var(--t-m);
+  line-height: 1.2;
+}
+
+.proposal__when::first-letter {
+  text-transform: uppercase;
+}
+
+.proposal__error {
+  color: var(--sello);
+  font-weight: 600;
+}
+
+.proposal--done {
+  border-style: solid;
+  background: var(--blanco);
+}
+
+.assistant__typing {
+  margin: 0;
+  padding: 0 1rem 0.5rem;
+  color: var(--gris);
+  font-size: var(--t-s);
+}
+
+.assistant__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 1rem 0.75rem;
+  color: var(--sello);
+  font-weight: 600;
+  font-size: var(--t-s);
+}
+
+.assistant__error p {
+  margin: 0;
+}
+
+.assistant__form {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-top: 2px dashed var(--linea);
+  background: var(--blanco);
+}
+
+.assistant__form textarea {
+  flex: 1;
+  min-height: 2.9rem;
+  max-height: 8rem;
+  padding: 0.5rem 0.7rem;
+  border: 2px solid var(--tinta);
+  border-radius: var(--radius);
+  background: var(--blanco);
+  resize: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

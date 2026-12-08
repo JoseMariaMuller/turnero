@@ -3,25 +3,45 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
+import { createAssistant } from './ai/assistant.js';
+import { createDailyBudget } from './ai/budget.js';
+import { createFaqStore } from './ai/faq.js';
+import { createGeminiClient } from './ai/gemini.js';
+import { createTools } from './ai/tools.js';
 import { dbIsReady } from './db.js';
+import { createBackground } from './lib/background.js';
 import { createLogger, requestLogger } from './lib/logger.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import { apiNotFound, errorHandler } from './middleware/errors.js';
 import { createLimiters, originGuard } from './middleware/security.js';
+import { createMailer } from './mail/mailer.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { bookingRoutes } from './routes/bookings.js';
 import { businessRoutes } from './routes/businesses.js';
+import { CHAT_BODY_LIMIT, chatRoutes } from './routes/chat.js';
+import { devRoutes } from './routes/dev.js';
 import { createAccountService } from './services/account.js';
 import { createAuthService } from './services/auth.js';
 import { createBookingService } from './services/bookings.js';
+import { createRecoveryService } from './services/recovery.js';
 import { createTokenService } from './services/tokens.js';
 
 /**
  * Arma la aplicación Express. No abre puertos ni conexiones: recibe todo por
  * parámetro para poder levantarla igual en producción y en los tests.
  */
-export function createApp({ config, hub = null, logger = createLogger(config.logLevel), clock }) {
+export function createApp({
+  config,
+  hub = null,
+  logger = createLogger(config.logLevel),
+  clock,
+  mailer = createMailer({ config, logger }),
+  // Sin GEMINI_API_KEY no hay cliente y /api/chat responde 503. Los tests inyectan uno con fetch falso.
+  aiClient = config.ai.apiKey ? createGeminiClient({ ...config.ai, logger }) : null,
+  // Preguntas frecuentes de server/src/ai/faq. Los tests inyectan una carpeta temporal.
+  faq = createFaqStore({ logger }),
+}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -30,6 +50,14 @@ export function createApp({ config, hub = null, logger = createLogger(config.log
   const authService = createAuthService({ config, tokens });
   const bookingService = createBookingService({ hub, clock });
   const accountService = createAccountService({ config, tokens, hub, clock });
+  const recoveryService = createRecoveryService({ config, tokens, mailer, clock });
+  const background = createBackground(logger);
+  const assistant = aiClient
+    ? createAssistant({ client: aiClient, tools: createTools({ bookingService }), faq, clock })
+    : null;
+  // Los tests esperan acá a que terminen los envíos que siguen después de responder.
+  app.locals.background = background;
+  app.locals.mailer = mailer;
   const { authenticate, optionalAuth, requireRole } = createAuthMiddleware(tokens);
   const limiters = createLimiters(config);
 
@@ -43,13 +71,15 @@ export function createApp({ config, hub = null, logger = createLogger(config.log
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'"],
-          imgSrc: ["'self'", 'data:'],
+          imgSrc: ["'self'"],
           fontSrc: ["'self'"],
           connectSrc,
           objectSrc: ["'none'"],
           baseUri: ["'self'"],
           formAction: ["'self'"],
           frameAncestors: ["'none'"],
+          // Solo en producción, que siempre va por HTTPS: en local (HTTP) rompería la carga de la app.
+          ...(config.isProd ? { upgradeInsecureRequests: [] } : {}),
         },
       },
       referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
@@ -76,12 +106,25 @@ export function createApp({ config, hub = null, logger = createLogger(config.log
   });
   api.use(limiters.global);
   api.use(originGuard(config));
+  // El chat reenvía el historial completo: el peor caso válido (20 mensajes de 1000 caracteres
+  // de hasta 3 bytes) ronda los 60 kB. Va antes del parser general, que corta en 10 kB.
+  const chatBudget = createDailyBudget({ limit: config.ai.dailyMax, clock });
+  api.use(
+    '/chat',
+    express.json({ limit: CHAT_BODY_LIMIT }),
+    chatRoutes({ assistant, limiter: limiters.chat, budget: chatBudget }),
+  );
   api.use(express.json({ limit: '10kb' }));
   api.use(cookieParser());
-  api.use('/auth', authRoutes({ config, limiters, authService, accountService, authenticate }));
+  api.use(
+    '/auth',
+    authRoutes({ config, limiters, authService, accountService, recoveryService, background, authenticate }),
+  );
   api.use('/businesses', businessRoutes({ authenticate, optionalAuth, requireRole, bookingService }));
   api.use('/bookings', bookingRoutes({ authenticate, limiters, bookingService }));
   api.use('/admin', adminRoutes({ authenticate, requireRole, tokens, hub }));
+  // Bandeja de desarrollo: solo existe con el transporte en memoria, que la configuración prohíbe en producción.
+  if (mailer.transport === 'memory') api.use('/dev', devRoutes({ mailer }));
   api.use(apiNotFound);
   app.use('/api', api);
 

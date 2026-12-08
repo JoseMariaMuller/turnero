@@ -26,6 +26,9 @@ export function testConfig(overrides = {}) {
     RATE_LIMIT_REGISTER_MAX: '100000',
     RATE_LIMIT_REFRESH_MAX: '100000',
     RATE_LIMIT_BOOKING_MAX: '100000',
+    RATE_LIMIT_RECOVERY_MAX: '100000',
+    RATE_LIMIT_RECOVERY_ACCOUNT_MAX: '100000',
+    MAIL_TRANSPORT: 'memory',
     ...overrides,
   });
 }

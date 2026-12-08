@@ -34,6 +34,20 @@ export async function openDay(page, dayIndex) {
   await expect(page.locator('.board[aria-busy="false"]')).toBeVisible();
 }
 
+/** Link del último mail enviado a esa dirección cuyo asunto contiene `subject` (bandeja de desarrollo). */
+export async function linkFromMail(request, to, subject) {
+  let link = null;
+  await expect
+    .poll(async () => {
+      const res = await request.get(`/api/dev/mailbox?to=${encodeURIComponent(to)}`);
+      const { messages } = await res.json();
+      link = messages.find((message) => message.subject.includes(subject))?.text.match(/https?:\/\/\S+/)?.[0] ?? null;
+      return link;
+    })
+    .not.toBeNull();
+  return new URL(link).pathname + new URL(link).search;
+}
+
 export const slot = (page, time) => page.getByRole('button', { name: new RegExp(`^${time}`) });
 
 export async function waitForFonts(page) {

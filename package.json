@@ -6,7 +6,7 @@
   "description": "Reservas de turnos en tiempo real para negocios chicos",
   "license": "MIT",
   "engines": {
-    "node": ">=20.11"
+    "node": ">=20.12"
   },
   "workspaces": [
     "server",
@@ -17,6 +17,7 @@
     "build": "npm run build -w client",
     "start": "node server/src/server.js",
     "demo": "npm run build && node server/scripts/memory-server.js",
+    "demo:ia-falsa": "npm run build && node scripts/demo-ia-falsa.mjs",
     "test": "npm test -w server && npm test -w client",
     "test:coverage": "npm run test:coverage -w server",
     "e2e": "playwright test",

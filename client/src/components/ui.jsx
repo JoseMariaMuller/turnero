@@ -43,12 +43,12 @@ export function fieldErrors(error) {
 }
 
 /** Acción destructiva en dos pasos, sin diálogos del navegador. */
-export function ConfirmButton({ label, question, confirmLabel, cancelLabel = 'No, volver', onConfirm, busy }) {
+export function ConfirmButton({ label, ariaLabel, question, confirmLabel, cancelLabel = 'No, volver', onConfirm, busy }) {
   const [asking, setAsking] = useState(false);
 
   if (!asking) {
     return (
-      <button type="button" className="btn btn--quiet btn--small" onClick={() => setAsking(true)}>
+      <button type="button" className="btn btn--quiet btn--small" aria-label={ariaLabel} onClick={() => setAsking(true)}>
         {label}
       </button>
     );
@@ -66,8 +66,13 @@ export function ConfirmButton({ label, question, confirmLabel, cancelLabel = 'No
   );
 }
 
+const DENIED_DEFAULT = {
+  title: 'Esta sección es para negocios',
+  text: 'Tu cuenta es para reservar turnos. Para dar turnos, creá una cuenta de negocio.',
+};
+
 /** Deja pasar solo con sesión (y rol, si se pide). Si no, manda a ingresar y recuerda adónde volver. */
-export function RequireAuth({ roles, children }) {
+export function RequireAuth({ roles, denied = DENIED_DEFAULT, children }) {
   const { user, ready } = useAuth();
   const location = useLocation();
 
@@ -79,8 +84,8 @@ export function RequireAuth({ roles, children }) {
   if (roles && !roles.includes(user.role)) {
     return (
       <div className="wrap page">
-        <h1>Esta sección es para negocios</h1>
-        <p className="muted">Tu cuenta es para reservar turnos. Para dar turnos, creá una cuenta de negocio.</p>
+        <h1>{denied.title}</h1>
+        <p className="muted">{denied.text}</p>
       </div>
     );
   }

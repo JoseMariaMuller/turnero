@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
+import { GEMINI_URL } from './ai/gemini.js';
 
 const flag = z
   .enum(['0', '1', 'true', 'false'])
@@ -34,16 +35,49 @@ const envSchema = z.object({
   RATE_LIMIT_REGISTER_MAX: int(1, 100000, 10),
   RATE_LIMIT_REFRESH_MAX: int(1, 100000, 120),
   RATE_LIMIT_BOOKING_MAX: int(1, 100000, 20),
+  // Mensajes al asistente por IP cada hora: una charla de turnos usa unos pocos.
+  RATE_LIMIT_CHAT_MAX: int(1, 100000, 30),
+  // Emails: sin nada configurado, en desarrollo se escriben en el log y en producción no se envían.
+  MAIL_TRANSPORT: z.enum(['console', 'memory', 'smtp', 'none']).optional(),
+  MAIL_FROM: z.string().min(3).max(200).default('Turnero Live <no-responder@turnero.invalid>'),
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: int(1, 65535, 587),
+  // true para TLS directo (puerto 465); con 587 se usa STARTTLS y va en false.
+  SMTP_SECURE: flag,
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASS: z.string().min(1).optional(),
+  RESET_TOKEN_TTL_MINUTES: int(5, 1440, 30),
+  VERIFY_TOKEN_TTL_HOURS: int(1, 168, 48),
+  RATE_LIMIT_RECOVERY_MAX: int(1, 100000, 10),
+  RATE_LIMIT_RECOVERY_ACCOUNT_MAX: int(1, 100000, 3),
   WS_MAX_CONNECTIONS: int(1, 100000, 500),
   WS_MAX_PER_IP: int(1, 100000, 20),
+  // Asistente con IA: sin clave queda apagado y el resto de la app funciona igual.
+  // Solo caracteres visibles: un espacio o salto de línea de más (clave mal pegada) falla al arrancar.
+  GEMINI_API_KEY: z
+    .string()
+    .regex(/^[\x21-\x7e]+$/, 'tiene espacios o caracteres inválidos: revisá que esté bien copiada')
+    .optional(),
+  GEMINI_MODEL: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]{1,63}$/, 'tiene que ser un nombre de modelo, por ejemplo gemini-3.5-flash-lite')
+    .default('gemini-3.5-flash-lite'),
+  GEMINI_TIMEOUT_MS: int(1000, 120000, 20000),
+  // Solo para pruebas locales y e2e: apunta el cliente a una Gemini falsa. Prohibida en producción.
+  GEMINI_API_URL: z.string().url().optional(),
+  // Mensajes al asistente por día (UTC) en todo el sitio. Cada mensaje usa de 1 a 4 pedidos a Gemini.
+  CHAT_DAILY_MAX: int(1, 1000000, 250),
 });
+
+/** `CLAVE=` sin valor (lo normal al copiar .env.example) equivale a no definirla. */
+export const withoutEmpty = (env) => Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
 
 /**
  * Lee y valida la configuración. Falla al arrancar, no en el primer request:
  * un secreto ausente en producción tiene que impedir el deploy.
  */
 export function loadConfig(env = process.env) {
-  const parsed = envSchema.safeParse(env);
+  const parsed = envSchema.safeParse(withoutEmpty(env));
   if (!parsed.success) {
     const detail = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Configuración inválida. ${detail}`);
@@ -53,6 +87,33 @@ export function loadConfig(env = process.env) {
 
   if (isProd && !e.JWT_ACCESS_SECRET) throw new Error('Configuración inválida. Falta JWT_ACCESS_SECRET');
   if (isProd && !e.MONGODB_URI) throw new Error('Configuración inválida. Falta MONGODB_URI');
+  // El origen público fija desde dónde se aceptan los pedidos que modifican estado y los WebSockets.
+  // Render publica su URL en RENDER_EXTERNAL_URL: alcanza mientras no haya dominio propio.
+  const publicUrl = e.PUBLIC_ORIGIN ?? e.RENDER_EXTERNAL_URL;
+  if (isProd && !publicUrl) {
+    throw new Error(
+      'Configuración inválida. Falta PUBLIC_ORIGIN: en producción hay que definir la URL pública exacta del sitio ' +
+        '(por ejemplo https://turnos.ejemplo.com). Sin ella no se puede comprobar de dónde vienen los pedidos',
+    );
+  }
+  if (isProd && new URL(publicUrl).protocol !== 'https:') {
+    throw new Error('Configuración inválida. PUBLIC_ORIGIN tiene que empezar con https:// en producción');
+  }
+  const mailTransport = e.MAIL_TRANSPORT ?? (e.SMTP_HOST ? 'smtp' : isProd ? 'none' : 'console');
+  if (mailTransport === 'smtp' && !e.SMTP_HOST) {
+    throw new Error('Configuración inválida. MAIL_TRANSPORT=smtp necesita SMTP_HOST');
+  }
+  if (Boolean(e.SMTP_USER) !== Boolean(e.SMTP_PASS)) {
+    throw new Error('Configuración inválida. SMTP_USER y SMTP_PASS van juntos');
+  }
+  // "console" dejaría links de recuperación en los logs y "memory" los expone por la API de desarrollo.
+  if (isProd && (mailTransport === 'console' || mailTransport === 'memory')) {
+    throw new Error(`Configuración inválida. MAIL_TRANSPORT=${mailTransport} es solo para desarrollo`);
+  }
+  // La clave viaja en un header: en producción solo puede ir a Google.
+  if (isProd && e.GEMINI_API_URL) {
+    throw new Error('Configuración inválida. GEMINI_API_URL es solo para pruebas locales');
+  }
   if (Boolean(e.ADMIN_EMAIL) !== Boolean(e.ADMIN_PASSWORD)) {
     throw new Error('Configuración inválida. ADMIN_EMAIL y ADMIN_PASSWORD van juntos');
   }
@@ -67,7 +128,7 @@ export function loadConfig(env = process.env) {
     accessTtlSeconds: e.ACCESS_TOKEN_TTL_SECONDS,
     refreshTtlMs: e.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
     passwordCost: e.SCRYPT_LOG_N,
-    publicOrigin: e.PUBLIC_ORIGIN ? new URL(e.PUBLIC_ORIGIN).origin : null,
+    publicOrigin: publicUrl ? new URL(publicUrl).origin : null,
     // Orígenes WebSocket que se declaran en la CSP (algunos navegadores no los deducen de 'self').
     wsOrigins: [e.PUBLIC_ORIGIN, e.RENDER_EXTERNAL_URL]
       .filter(Boolean)
@@ -79,6 +140,22 @@ export function loadConfig(env = process.env) {
     seedDemo: e.SEED_DEMO ?? false,
     admin: e.ADMIN_EMAIL ? { email: e.ADMIN_EMAIL.toLowerCase(), password: e.ADMIN_PASSWORD } : null,
     logLevel: e.LOG_LEVEL ?? (e.NODE_ENV === 'test' ? 'silent' : 'info'),
+    mail: Object.freeze({
+      transport: mailTransport,
+      from: e.MAIL_FROM,
+      smtp:
+        mailTransport === 'smtp'
+          ? Object.freeze({
+              host: e.SMTP_HOST,
+              port: e.SMTP_PORT,
+              secure: e.SMTP_SECURE ?? e.SMTP_PORT === 465,
+              user: e.SMTP_USER ?? null,
+              pass: e.SMTP_PASS ?? null,
+            })
+          : null,
+      resetTtlMs: e.RESET_TOKEN_TTL_MINUTES * 60 * 1000,
+      verifyTtlMs: e.VERIFY_TOKEN_TTL_HOURS * 60 * 60 * 1000,
+    }),
     rateLimit: Object.freeze({
       global: e.RATE_LIMIT_GLOBAL_MAX,
       login: e.RATE_LIMIT_LOGIN_MAX,
@@ -86,11 +163,22 @@ export function loadConfig(env = process.env) {
       register: e.RATE_LIMIT_REGISTER_MAX,
       refresh: e.RATE_LIMIT_REFRESH_MAX,
       booking: e.RATE_LIMIT_BOOKING_MAX,
+      chat: e.RATE_LIMIT_CHAT_MAX,
+      recovery: e.RATE_LIMIT_RECOVERY_MAX,
+      recoveryAccount: e.RATE_LIMIT_RECOVERY_ACCOUNT_MAX,
     }),
     ws: Object.freeze({
       maxConnections: e.WS_MAX_CONNECTIONS,
       maxPerIp: e.WS_MAX_PER_IP,
       heartbeatMs: 30_000,
+    }),
+    // La clave vive solo en el servidor: ninguna respuesta de la API ni ningún log la incluye.
+    ai: Object.freeze({
+      apiKey: e.GEMINI_API_KEY ?? null,
+      model: e.GEMINI_MODEL,
+      timeoutMs: e.GEMINI_TIMEOUT_MS,
+      url: e.GEMINI_API_URL ?? GEMINI_URL,
+      dailyMax: e.CHAT_DAILY_MAX,
     }),
   });
 }

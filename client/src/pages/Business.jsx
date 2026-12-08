@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
+import Assistant from '../components/Assistant.jsx';
 import DayPicker from '../components/DayPicker.jsx';
 import { ConfirmButton, useTitle } from '../components/ui.jsx';
 import { api } from '../lib/api.js';
@@ -203,6 +204,14 @@ export default function Business() {
     }
   }
 
+  // El asistente reservó por la misma API: la agenda muestra el turno como propio sin recargar.
+  function onAssistantBooked(booking) {
+    if (booking.day === day) dispatch({ type: 'booked', booking });
+    else setParams({ dia: booking.day }, { replace: true });
+    setSelected(null);
+    setNotice({ tone: 'ok', text: `Turno reservado: ${formatDayLong(booking.day)} a las ${booking.time}.` });
+  }
+
   async function cancel() {
     if (!mine || busy) return;
     const slot = mine;
@@ -241,15 +250,31 @@ export default function Business() {
     );
   }
 
+  // Va siempre en la misma posición, también mientras carga otro día: si se desmontara,
+  // el panel se cerraría justo después de reservar un turno de otra fecha desde el chat.
+  const assistant = (
+    <Assistant
+      key={slug}
+      slug={slug}
+      user={user}
+      lifted={Boolean(selectedSlot)}
+      onBooked={onAssistantBooked}
+    />
+  );
+
   if (!data) {
     return (
-      // La clave evita que React recicle estos nodos para el contenido real: el navegador lo contaría como un salto.
-      <div key="cargando" className="wrap page" aria-busy="true">
-        <p className="visually-hidden" role="status">
-          Cargando turnos
-        </p>
-        <div className="board__skeleton" />
-      </div>
+      <>
+        {/* La clave evita que React recicle estos nodos para el contenido real: el navegador lo contaría como un salto. */}
+        <div key="cargando" className="wrap page" aria-busy="true">
+          <p className="visually-hidden" role="status">
+            Cargando turnos
+          </p>
+          <div className="board__skeleton" />
+        </div>
+        {null}
+        {assistant}
+      </>
     );
   }
 
@@ -350,7 +375,7 @@ export default function Business() {
         </section>
       </div>
 
-      {selectedSlot && (
+      {selectedSlot ? (
         <div className="bookbar">
           <div className="wrap bookbar__inner">
             <p className="bookbar__when">
@@ -367,7 +392,8 @@ export default function Business() {
             )}
           </div>
         </div>
-      )}
+      ) : null}
+      {assistant}
     </>
   );
 }
