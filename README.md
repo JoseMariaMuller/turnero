@@ -72,6 +72,12 @@ Cómo funciona:
 
 Con la Gemini falsa corre en `npm test` y en el CI. Contra Gemini de verdad: `npm run eval:asistente -- --real` con `GEMINI_API_KEY` en `.env` (unas 20 a 60 llamadas, dentro del plan gratis); imprime el mismo reporte con el detalle de las que fallen.
 
+## Panel del dueño
+
+En `/mi-negocio` el dueño ve la agenda del día con los datos de cada cliente y puede cancelar turnos. Debajo está la grilla de horarios: un toque bloquea un horario libre (un trámite, un feriado propio) y otro lo vuelve a abrir. Para los clientes un horario bloqueado se ve ocupado, en vivo. La vista "Semana" resume los próximos siete días con quién viene a qué hora, y "Conversaciones con el asistente" cuenta las charlas de hoy, de los últimos siete días y desde el principio. Solo se guardan los números, nunca lo que se habló.
+
+Un bloqueo y una reserva del mismo horario pueden llegar a la vez. Los dos lados escriben y después miran al otro: si la reserva encuentra un bloqueo, se borra; si el bloqueo encuentra una reserva, se borra. Nunca quedan los dos.
+
 ## Mails de turnos
 
 Al reservar o cambiar un turno sale un mail de confirmación, y otro de recordatorio cuando faltan `REMINDER_HOURS_BEFORE` horas (24). Todo es gratis y se configura en `.env`:
@@ -199,9 +205,14 @@ Todas las respuestas de error tienen la forma `{ "error": { "code", "message", "
 | `GET /api/businesses/mine` | owner, admin | Negocios propios |
 | `POST /api/businesses` | owner, admin | Crea un negocio |
 | `PATCH /api/businesses/:id` | dueño, admin | Edita |
-| `GET /api/businesses/:id/bookings?date=` | dueño, admin | Agenda con datos de clientes |
+| `GET /api/businesses/:id/bookings?date=` | dueño, admin | Agenda del día: turnos con datos de clientes y cada horario (`free`, `booked`, `blocked`, `past`) |
+| `GET /api/businesses/:id/week?from=` | dueño, admin | Siete días: turnos, horarios y bloqueos de cada uno |
+| `POST /api/businesses/:id/blocks` | dueño, admin | Bloquea un horario libre `{ startsAt }` |
+| `DELETE /api/businesses/:id/blocks/:blockId` | dueño, admin | Lo vuelve a abrir |
+| `GET /api/businesses/:id/stats` | dueño, admin | Conversaciones y mensajes del asistente: hoy, 7 días y total |
 | `POST /api/bookings` | sesión | Reserva `{ businessId, startsAt }` |
 | `GET /api/bookings/mine` | sesión | Mis turnos |
+| `POST /api/bookings/:id/reschedule` | quien reservó | Cambia el horario `{ startsAt }` → `{ booking, previous }` |
 | `DELETE /api/bookings/:id` | quien reservó, dueño, admin | Cancela |
 | `GET /api/admin/users` | admin | Cuentas |
 | `PATCH /api/admin/users/:id/role` | admin | Cambia rol y cierra sus sesiones |
@@ -210,6 +221,7 @@ Todas las respuestas de error tienen la forma `{ "error": { "code", "message", "
 | `GET /api/admin/diagnostics` | admin | IP vista por el servidor y estado del canal en vivo |
 | `GET /api/chat` | público | `{ enabled }`: si el asistente está configurado |
 | `POST /api/chat` | público | `{ businessSlug, messages }` → `{ reply, proposal? }`. Límite por IP y tope diario |
+| `POST /api/internal/reminders` | `Bearer CRON_SECRET` | Manda los recordatorios pendientes (solo si hay `CRON_SECRET`) |
 | `GET /api/health` | público | Estado del servicio y la base |
 
 WebSocket en `/ws`: el cliente envía `{"type":"subscribe","businessId":"..."}` y recibe `slot.booked` y `slot.released` con `{ businessId, startsAt, day, time }`.
@@ -232,10 +244,10 @@ Todas las variables están documentadas en [`.env.example`](.env.example).
 
 | Qué | Resultado | Cómo reproducirlo |
 | --- | --- | --- |
-| Tests del servidor | 348 de 348 | `npm test -w server` |
-| Cobertura del servidor | 99,3 % líneas, 95,9 % ramas, 100 % funciones | `npm run test:coverage` |
+| Tests del servidor | 361 de 361 | `npm test -w server` |
+| Cobertura del servidor | 99,2 % líneas, 95,9 % ramas, 100 % funciones | `npm run test:coverage` |
 | Tests del cliente | 46 de 46 (lógica: reducer, sesión, fechas, chat) | `npm test -w client` |
-| End-to-end (Chromium) | 39 de 39, con el chat contra la Gemini falsa | `npm run e2e` |
+| End-to-end (Chromium) | 41 de 41, con el chat contra la Gemini falsa | `npm run e2e` |
 | Evaluación del asistente | 20 de 20 con la Gemini falsa | `npm run eval:asistente` |
 | Lighthouse celular | performance 98 a 100, accesibilidad 100, con el asistente prendido | `npm run lighthouse` |
 | Lighthouse escritorio | performance 100, accesibilidad 100 | `npm run lighthouse` |
@@ -302,6 +314,10 @@ Each business has a chat that answers prices, hours and location, checks free sl
 
 **Evaluation.** `npm run eval:asistente` asks 20 test questions ([`server/eval/cases.js`](server/eval/cases.js)): prices, hours, booking, cancelling, off-topic requests and attempts to trick the model. Each check looks at what matters (the right fact, whether there is a proposal, nothing booked or cancelled without confirmation), not the wording. Against the fake Gemini: **20 of 20**, run in `npm test` and CI. Against real Gemini: `npm run eval:asistente -- --real` with `GEMINI_API_KEY` in `.env`.
 
+## Owner panel
+
+At `/mi-negocio` the owner sees the day's bookings with customer details, can cancel them, and can block or reopen any free slot with one tap (customers see it as taken, live). A week view summarizes the next seven days, and an assistant section counts conversations today, over the last seven days and in total (only the numbers are stored, never the text). A block and a booking racing for the same slot both write and then check for the other, deleting themselves if they find it, so the two never coexist.
+
 ## Booking emails
 
 Booking or rescheduling sends a confirmation email, and a reminder goes out `REMINDER_HOURS_BEFORE` hours (24) before the slot. Without SMTP, development logs the emails to the console and production sends none. Any free SMTP plan works (Brevo: 300 emails a day; Gmail with an app password). `BOOKING_EMAILS=verified` (default) only emails confirmed addresses. Each reminder is claimed with an atomic update before sending, so it never goes out twice; on Render's free plan, `CRON_SECRET` lets a free cron (cron-job.org) call `POST /api/internal/reminders` to wake the server up.
@@ -365,10 +381,10 @@ Every variable is documented in [`.env.example`](.env.example).
 
 | What | Result | How to reproduce |
 | --- | --- | --- |
-| Server tests | 348 of 348 | `npm test -w server` |
-| Server coverage | 99.3% lines, 95.9% branches, 100% functions | `npm run test:coverage` |
+| Server tests | 361 of 361 | `npm test -w server` |
+| Server coverage | 99.2% lines, 95.9% branches, 100% functions | `npm run test:coverage` |
 | Client tests | 46 of 46 (logic: reducer, session, dates, chat) | `npm test -w client` |
-| End-to-end (Chromium) | 39 of 39, chat included against the fake Gemini | `npm run e2e` |
+| End-to-end (Chromium) | 41 of 41, chat included against the fake Gemini | `npm run e2e` |
 | Assistant evaluation | 20 of 20 against the fake Gemini | `npm run eval:asistente` |
 | Lighthouse mobile | performance 98 to 100, accessibility 100, with the assistant on | `npm run lighthouse` |
 | Lighthouse desktop | performance 100, accessibility 100 | `npm run lighthouse` |

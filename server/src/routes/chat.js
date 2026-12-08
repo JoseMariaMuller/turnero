@@ -37,9 +37,11 @@ const chatBody = z.strictObject({
  *   limiter: Function,
  *   budget: { take: () => Promise<boolean> },
  *   optionalAuth: Function,
+ *   ownerService: { recordChat: Function },
+ *   background: { run: Function },
  * }} deps
  */
-export function chatRoutes({ assistant, limiter, budget, optionalAuth }) {
+export function chatRoutes({ assistant, limiter, budget, optionalAuth, ownerService, background }) {
   const router = Router();
 
   // Antes de validar y de tocar la base: sin clave no hay nada que hacer.
@@ -69,6 +71,9 @@ export function chatRoutes({ assistant, limiter, budget, optionalAuth }) {
 
     const { text, proposal } = await assistant.reply({ business, messages, userId: req.user?.id ?? null });
     res.json({ reply: { role: 'model', text }, ...(proposal ? { proposal } : {}) });
+    // Para el panel del dueño: una conversación nueva es la que trae un solo mensaje del cliente.
+    const firstMessage = messages.filter((message) => message.role === 'user').length === 1;
+    background.run('chat_stat', () => ownerService.recordChat({ business, firstMessage }));
   });
 
   return router;

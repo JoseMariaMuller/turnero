@@ -1364,3 +1364,91 @@ body:has(.assistant) .page {
     transition: none !important;
   }
 }
+
+/* ---------- Panel del dueño ---------- */
+
+/* Un horario bloqueado por el dueño: el papel queda rayado, como tachado a mano. */
+.slots--owner .slot[aria-pressed='true'] {
+  filter: drop-shadow(0 2px 0 var(--tinta));
+}
+
+.slots--owner .slot[aria-pressed='true'] .slot__paper {
+  background: repeating-linear-gradient(-45deg, var(--rosa) 0 6px, var(--blanco) 6px 12px);
+  color: var(--tinta);
+}
+
+.slots--owner .slot[aria-pressed='true'] .slot__state {
+  color: var(--tinta);
+}
+
+.slots--owner .slot--free:hover .slot__paper {
+  background: #ffe3ea;
+}
+
+.week {
+  margin-top: 1rem;
+  border-top: 2px solid var(--tinta);
+}
+
+.week > li {
+  padding: 0.9rem 0.25rem;
+  border-bottom: 2px dashed var(--linea);
+}
+
+.week__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 1rem;
+}
+
+.week__day {
+  font-size: var(--t-m);
+}
+
+.week__day::first-letter {
+  text-transform: uppercase;
+}
+
+.week__today {
+  color: var(--azul);
+}
+
+.week__head .btn {
+  margin-left: auto;
+}
+
+.week__bookings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.25rem;
+  margin-top: 0.4rem;
+}
+
+.week__time {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.stats__row {
+  padding-top: 0.6rem;
+  border-top: 2px solid var(--tinta);
+}
+
+.stats__row dt {
+  font-size: var(--t-s);
+  color: var(--gris);
+}
+
+.stats__number {
+  font-stretch: 62%;
+  font-weight: 700;
+  font-size: var(--t-l);
+}

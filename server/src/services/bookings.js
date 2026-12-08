@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { AppError, duplicateKeyOn, isDuplicateKey, notFound } from '../lib/errors.js';
 import { addDays, isValidDay, localParts } from '../lib/time.js';
+import { Block } from '../models/Block.js';
 import { Booking, toPublicBooking } from '../models/Booking.js';
 import { Business } from '../models/Business.js';
 import { generateSlots, resolveSlot } from './slots.js';
@@ -32,10 +33,19 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
     return slot;
   }
 
-  /** Inserta el turno; los índices únicos deciden y sus rechazos se vuelven un 409 claro. */
+  const slotBlocked = () => new AppError(409, 'SLOT_TAKEN', 'Ese horario no está disponible');
+
+  /**
+   * Inserta el turno; los índices únicos deciden y sus rechazos se vuelven un 409 claro.
+   * Contra un bloqueo del dueño, los dos lados escriben y después miran al otro
+   * (ver block en services/owner.js): si después de insertar aparece un bloqueo,
+   * el turno se borra y gana el bloqueo. Nunca quedan los dos.
+   */
   async function insertBooking({ business, userId, startsAt, slot }) {
+    if (await Block.exists({ business: business._id, startsAt })) throw slotBlocked();
+    let booking;
     try {
-      return await Booking.create({ business: business._id, user: userId, startsAt, day: slot.day, time: slot.time });
+      booking = await Booking.create({ business: business._id, user: userId, startsAt, day: slot.day, time: slot.time });
     } catch (err) {
       if (duplicateKeyOn(err, 'startsAt')) {
         throw new AppError(409, 'SLOT_TAKEN', 'Ese horario se acaba de ocupar');
@@ -45,6 +55,11 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
       }
       throw err;
     }
+    if (await Block.exists({ business: business._id, startsAt })) {
+      await Booking.deleteOne({ _id: booking._id });
+      throw slotBlocked();
+    }
+    return booking;
   }
 
   function publish(type, booking) {
@@ -178,16 +193,19 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
     const date = day ?? today(business);
     assertDayInRange(business, date);
 
-    const taken = await Booking.find({ business: business._id, day: date, status: 'confirmed' })
-      .select('startsAt user')
-      .lean();
+    const [taken, blocks] = await Promise.all([
+      Booking.find({ business: business._id, day: date, status: 'confirmed' }).select('startsAt user').lean(),
+      Block.find({ business: business._id, day: date }).select('startsAt').lean(),
+    ]);
     const byInstant = new Map(taken.map((b) => [b.startsAt.getTime(), b]));
+    // Para los clientes, un horario bloqueado por el dueño se ve ocupado, sin dar el motivo.
+    const blocked = new Set(blocks.map((b) => b.startsAt.getTime()));
     const now = clock().getTime();
 
     const slots = generateSlots(business, date).map((slot) => {
       const booking = byInstant.get(slot.startsAt.getTime());
       let status = 'free';
-      if (booking) status = 'taken';
+      if (booking || blocked.has(slot.startsAt.getTime())) status = 'taken';
       else if (slot.startsAt.getTime() <= now) status = 'past';
       const mine = Boolean(booking && userId && booking.user.toString() === userId);
       return {
@@ -219,13 +237,32 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
   }
 
   /** Agenda del día para quien administra el negocio: incluye nombre y email de cada cliente. */
+  /**
+   * Agenda del dueño para un día: los turnos con el cliente, y cada horario con
+   * su estado (free, booked, blocked o past) para poder bloquear y desbloquear.
+   */
   async function agenda({ business, day }) {
     const date = day ?? today(business);
     if (!isValidDay(date)) throw new AppError(400, 'VALIDATION_ERROR', 'La fecha no es válida');
-    const bookings = await Booking.find({ business: business._id, day: date, status: 'confirmed' })
-      .sort({ startsAt: 1 })
-      .populate('user', 'name email')
-      .lean();
+    const [bookings, blocks] = await Promise.all([
+      Booking.find({ business: business._id, day: date, status: 'confirmed' })
+        .sort({ startsAt: 1 })
+        .populate('user', 'name email')
+        .lean(),
+      Block.find({ business: business._id, day: date }).lean(),
+    ]);
+    const booked = new Set(bookings.map((b) => b.startsAt.getTime()));
+    const blockByInstant = new Map(blocks.map((b) => [b.startsAt.getTime(), b]));
+    const now = clock().getTime();
+    const slots = generateSlots(business, date).map(({ startsAt, time }) => {
+      const at = startsAt.getTime();
+      const block = blockByInstant.get(at);
+      let status = 'free';
+      if (booked.has(at)) status = 'booked';
+      else if (block) status = 'blocked';
+      else if (at <= now) status = 'past';
+      return { startsAt: startsAt.toISOString(), time, status, ...(block ? { blockId: block._id.toString() } : {}) };
+    });
     return {
       day: date,
       today: today(business),
@@ -234,6 +271,7 @@ export function createBookingService({ hub = null, clock = () => new Date() } = 
         ...toPublicBooking(b),
         customer: b.user ? { name: b.user.name, email: b.user.email } : null,
       })),
+      slots,
     };
   }
 

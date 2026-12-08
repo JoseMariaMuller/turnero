@@ -22,10 +22,12 @@ import { businessRoutes } from './routes/businesses.js';
 import { CHAT_BODY_LIMIT, chatRoutes } from './routes/chat.js';
 import { devRoutes } from './routes/dev.js';
 import { internalRoutes } from './routes/internal.js';
+import { ownerRoutes } from './routes/owner.js';
 import { createAccountService } from './services/account.js';
 import { createAuthService } from './services/auth.js';
 import { createBookingService } from './services/bookings.js';
 import { createNotifier } from './services/notifications.js';
+import { createOwnerService } from './services/owner.js';
 import { createRecoveryService } from './services/recovery.js';
 import { createTokenService } from './services/tokens.js';
 
@@ -55,6 +57,7 @@ export function createApp({
   const recoveryService = createRecoveryService({ config, tokens, mailer, clock });
   const background = createBackground(logger);
   const notifier = createNotifier({ config, mailer, logger, clock });
+  const ownerService = createOwnerService({ hub, clock });
   const assistant = aiClient
     ? createAssistant({ client: aiClient, tools: createTools({ bookingService }), faq, clock })
     : null;
@@ -117,7 +120,7 @@ export function createApp({
   api.use(
     '/chat',
     express.json({ limit: CHAT_BODY_LIMIT }),
-    chatRoutes({ assistant, limiter: limiters.chat, budget: chatBudget, optionalAuth }),
+    chatRoutes({ assistant, limiter: limiters.chat, budget: chatBudget, optionalAuth, ownerService, background }),
   );
   api.use(express.json({ limit: '10kb' }));
   api.use(cookieParser());
@@ -126,6 +129,7 @@ export function createApp({
     authRoutes({ config, limiters, authService, accountService, recoveryService, background, authenticate }),
   );
   api.use('/businesses', businessRoutes({ authenticate, optionalAuth, requireRole, bookingService }));
+  api.use('/businesses', ownerRoutes({ authenticate, requireRole, limiters, ownerService }));
   // Links de los mails: la URL pública si está; si no (desarrollo), la del pedido.
   const linkOrigin = (req) => config.publicOrigin ?? `${req.protocol}://${req.get('host')}`;
   api.use(
